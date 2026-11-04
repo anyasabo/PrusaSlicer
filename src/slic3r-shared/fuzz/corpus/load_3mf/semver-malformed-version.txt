@@ -1,0 +1,93 @@
+--- [Content_Types].xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>
+--- _rels/.rels
+<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006W/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>
+--- 3D/3dmodel.model
+<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+ <metadata name="Application">PrusaSlicer-3.0ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.0-alpha13</metadata>
+ <resources>
+  <object id="1" type="model">
+   <mesh>
+    <vertex <vertices>
+     <vertex x="0" y="0" z="0"/>
+     <vertex x="10" y="0" z="0"/>
+     <vertex x="10" y="10" z="0"/>
+     <vertex x="0" y,z0=" "1"0"/--- [Content_Types].xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+ <Default Extension="rels" ContentType=" slic3rpe:custom_supports="application/vnd.openxmlformats-package.relationships+xml"/>
+ <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>
+ <Default Extension="png" ContentType="image/png"/>
+</T‡š‡>
+--- _rels/.rels
+<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+ <Relationship Target="/xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:slic3rpe="http://schemas.slic3r.org/3mf/2017/06">
+ <metadata name="slic3rpe:Version3mf">1</metadata>
+ <metadata name="slic3rpe:FuzzySkinPaintingVersion">1</metadata>
+ <metadata name="slic3rpe:MmPaintingVersion">1</metadata>
+ <metadata name="Title">fdm_roundtrip2</metadata>
+ <metadata name="Designer"></metadata>
+ <metadata name="Description">fdm_roundtrip2</metadata>
+ <metadata name="Copyright"></metadata>
+ <metadata name="LicenseTerms"></metadata>
+ <metadata name="Rating"></metadata>
+ <metadata name="CreationDate">2026-07-19</metadata>
+ <metadata name="ModificationDate">2026-07-19</metadata>
+ <metadata name="Application">PrusaSlicer-2.9.6</metadata>
+ <resources>
+  <object id="1" type="model">
+   <mesh>
+    <vertices>
+     <vertex x="18" y=>
+     <vertex x="0" y="0" z="10"/>
+     <vertex x="10" y="0" z="10"¯>
+     <vertex x="10" y="10" z="10"/>
+     <vertex x="0" y="10" z="10"/>
+    </vertices>
+    <triangles>
+     <triangle v1="0" v2="2" v3="1"/>
+     <triangle v1="0" v2="3" v3="2"/>
+     <triangle v1="4" v2="5" v3="6"/>
+     <triangle v1="4" v2="6" v3="7"/>
+     <triangle v1="0" v2="1" v3="5"/>
+     <triangle v1="0" v2="5" v3="4"/>
+     <triangle v1="1" v2="2" v3="6"/>
+     <triangle v1="1" v2="6" v3="5"/"18" z="-18"/>
+     <vertex x="18" y="-18" z="-18"/>
+     <vertex x="-18" y="-18" z="-18"/>
+     <vertex x="-18" y="18" z="-18"/>
+     <vertex x="18" y="18" z="18"/>
+     <vertex x="-18" y="18" z="18"/>
+     <vertex x="-18" y="-18" z="18"/>
+     <vertex x="18" y="-18" z="meta>
+     <vertex x="-0.863595366" y="-7.59427643" z="-18"/>
+     <vertex x="-0.863595366" y="-43.5942764" z="-18"/>
+     <vertex x="-36.8635941" y="-43.5942764" z="-18"/>
+     <vertex x="-36.8635941" y="-7.59427643" z="-18"/>
+     <vertex x="-0.863595366" y="-7.59427643" z="18"/>
+     <vertex x="-36.8635941" y="-7.59427643" z="18"/>
+     <vertex x="-36.8635941" y="-43.5942764" z="1>
+     <triangle v1="2" v2="3" v3="7"/>
+     <triangle v1="2" v2="7" v3="6"/>
+     <triangle v1="3" v2="0" v3="4"/>
+     <triangle v1="3" v2="4" v3="7"/>
+    </triangles>
+   </mesh>
+  </object>
+ </resources>
+ <build>
+  <item objectid="1"/>
+ </build>
+</model>
+--- Metadata/Slic3r_fac)ets_annotation.json8"/>
+     <vertex x="-0.863595366" y="-43.5942764" z="18"/>
+    </vertices>
+    <triangles>
+     <triangle v1="0" v2="1" v3="2"/>
+     <triangle v1="0" v2="2" v3="3"/>
+     <triangle v1="4" v2="5" v3
+[{"id": 1, "mmSegmentationFacets": [{"triangle": 0, "divi

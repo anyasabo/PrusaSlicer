@@ -1,0 +1,4 @@
+--- _rels/.rels
+>
+--- 3D/3dmodel.model
+<model><metadata name="slic3rpe:FuzzySkinPaintingVersion">26</metadata><metadata name="Application">PrusaSlicer-.</metadata>

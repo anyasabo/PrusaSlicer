@@ -38,3 +38,6 @@ compile_commands.json
 # Claude Code: local settings and scratch are per-developer; tracked rules live in .claude/rules/
 /.claude/settings.local.json
 /.claude/.cc-writes/
+
+# Fuzz reproducers of unreported bugs stay local (see doc/Fuzzing.md)
+**/fuzz/crashers/

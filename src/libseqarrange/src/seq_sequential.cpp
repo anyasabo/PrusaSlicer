@@ -13,6 +13,8 @@
 #include "Slic3r/Biz/Algorithms/SVG.hpp"
 #include <libslic3r/Geometry/ConvexHull.hpp>
 
+#include <atomic>
+
 #include "seq_defs.hpp"
 
 #include "seq_model.hpp"
@@ -31,6 +33,52 @@ using Slic3r::Biz::Algorithms::SVG::SVG;
 
 namespace Sequential
 {
+
+/*----------------------------------------------------------------*/
+
+namespace
+{
+    std::atomic<long> solver_checks{0};
+    std::atomic<long> solver_sat{0};
+    std::atomic<long> solver_unsat{0};
+    std::atomic<long> solver_unknown{0};
+} // namespace
+
+
+SolverStatistics get_SolverStatistics()
+{
+    return SolverStatistics{solver_checks.load(), solver_sat.load(), solver_unsat.load(), solver_unknown.load()};
+}
+
+
+void reset_SolverStatistics()
+{
+    solver_checks = 0;
+    solver_sat = 0;
+    solver_unsat = 0;
+    solver_unknown = 0;
+}
+
+
+static void set_SolverLimits(const SolverConfiguration &solver_configuration)
+{
+    z3::set_param("timeout", solver_configuration.optimization_timeout.c_str());
+    z3::set_param("rlimit", solver_configuration.optimization_rlimit.c_str());
+}
+
+
+static z3::check_result check_Counted(z3::solver &Solver, const z3::expr_vector &assumptions)
+{
+    const z3::check_result result = Solver.check(assumptions);
+    ++solver_checks;
+    switch (result)
+    {
+    case z3::sat:     ++solver_sat;     break;
+    case z3::unsat:   ++solver_unsat;   break;
+    case z3::unknown: ++solver_unknown; break;
+    }
+    return result;
+}
 
 
 /*----------------------------------------------------------------*/
@@ -943,7 +991,7 @@ bool optimize_WeakPolygonNonoverlapping(z3::solver                         &Solv
 					const std::vector<Slic3r::Polygon> &polygons)
 {
 
-    z3::set_param("timeout", solver_configuration.optimization_timeout.c_str());
+    set_SolverLimits(solver_configuration);
     
     int last_solvable_bounding_box_size = -1;
 
@@ -970,7 +1018,7 @@ bool optimize_WeakPolygonNonoverlapping(z3::solver                         &Solv
 	    
 	bool sat = false;
 
-	switch (Solver.check(bounding_box_assumptions))
+	switch (check_Counted(Solver, bounding_box_assumptions))
 	{
 	case z3::sat:
 	{	    
@@ -1016,7 +1064,7 @@ bool optimize_WeakPolygonNonoverlapping(z3::solver                         &Solv
 		
 		if (refined)
 		{
-		    switch (Solver.check(bounding_box_assumptions))
+		    switch (check_Counted(Solver, bounding_box_assumptions))
 		    {
 		    case z3::sat:
 		    {	    
@@ -1094,7 +1142,7 @@ bool optimize_WeakPolygonNonoverlapping(z3::solver                         &Solv
 					const string_map                   &dec_var_names_map,
 					const std::vector<Slic3r::Polygon> &polygons)
 {
-    Z3_global_param_set("timeout", solver_configuration.optimization_timeout.c_str());        
+    set_SolverLimits(solver_configuration);
     int last_solvable_bounding_box_size = -1;
 
     // general plate polygons are currently not supported
@@ -1120,7 +1168,7 @@ bool optimize_WeakPolygonNonoverlapping(z3::solver                         &Solv
 	    
 	bool sat = false;
 
-	switch (Solver.check(bounding_box_assumptions))
+	switch (check_Counted(Solver, bounding_box_assumptions))
 	{
 	case z3::sat:
 	{	    
@@ -1167,7 +1215,7 @@ bool optimize_WeakPolygonNonoverlapping(z3::solver                         &Solv
 		
 		if (refined)
 		{
-		    switch (Solver.check(bounding_box_assumptions))
+		    switch (check_Counted(Solver, bounding_box_assumptions))
 		    {
 		    case z3::sat:
 		    {	    
@@ -1247,7 +1295,7 @@ bool optimize_WeakPolygonNonoverlapping(z3::solver                         &Solv
 					const std::vector<Slic3r::Polygon> &polygons)
 {
 
-    z3::set_param("timeout", solver_configuration.optimization_timeout.c_str());
+    set_SolverLimits(solver_configuration);
     int last_solvable_bounding_box_size = -1;
 
     // general plate polygons are currently not supported
@@ -1273,7 +1321,7 @@ bool optimize_WeakPolygonNonoverlapping(z3::solver                         &Solv
 	    
 	bool sat = false;
 
-	switch (Solver.check(bounding_box_assumptions))
+	switch (check_Counted(Solver, bounding_box_assumptions))
 	{
 	case z3::sat:
 	{	    
@@ -1319,7 +1367,7 @@ bool optimize_WeakPolygonNonoverlapping(z3::solver                         &Solv
 		
 		if (refined)
 		{
-		    switch (Solver.check(bounding_box_assumptions))
+		    switch (check_Counted(Solver, bounding_box_assumptions))
 		    {
 		    case z3::sat:
 		    {	    
@@ -1401,7 +1449,7 @@ bool optimize_WeakPolygonNonoverlapping(z3::solver                         &Solv
 					const string_map                   &dec_var_names_map,
 					const std::vector<Slic3r::Polygon> &polygons)
 {
-    z3::set_param("timeout", solver_configuration.optimization_timeout.c_str());        
+    set_SolverLimits(solver_configuration);
     int last_solvable_bounding_box_size = -1;
 
     // general plate polygons are currently not supported
@@ -1428,7 +1476,7 @@ bool optimize_WeakPolygonNonoverlapping(z3::solver                         &Solv
 
 	bool sat = false;
 
-	switch (Solver.check(bounding_box_assumptions))
+	switch (check_Counted(Solver, bounding_box_assumptions))
 	{
 	case z3::sat:
 	{	    
@@ -1477,7 +1525,7 @@ bool optimize_WeakPolygonNonoverlapping(z3::solver                         &Solv
 		
 		if (refined)
 		{
-		    switch (Solver.check(bounding_box_assumptions))
+		    switch (check_Counted(Solver, bounding_box_assumptions))
 		    {
 		    case z3::sat:
 		    {	    
@@ -1558,7 +1606,7 @@ bool optimize_WeakPolygonNonoverlapping(z3::solver                         &Solv
 					const string_map                   &dec_var_names_map,
 					const std::vector<Slic3r::Polygon> &polygons)
 {
-    z3::set_param("timeout", solver_configuration.optimization_timeout.c_str());        
+    set_SolverLimits(solver_configuration);
     int last_solvable_bounding_box_size = -1;
     
     std::vector<Rational> local_dec_values_X = dec_values_X;
@@ -1588,7 +1636,7 @@ bool optimize_WeakPolygonNonoverlapping(z3::solver                         &Solv
 
 	bool sat = false;
 
-	switch (Solver.check(bounding_box_assumptions))
+	switch (check_Counted(Solver, bounding_box_assumptions))
 	{
 	case z3::sat:
 	{
@@ -1637,7 +1685,7 @@ bool optimize_WeakPolygonNonoverlapping(z3::solver                         &Solv
 		{
 		    bool refined_sat = false;
 
-		    switch (Solver.check(bounding_box_assumptions))
+		    switch (check_Counted(Solver, bounding_box_assumptions))
 		    {
 		    case z3::sat:
 		    {
@@ -1767,7 +1815,7 @@ bool optimize_SequentialWeakPolygonNonoverlapping(z3::solver                    
 						  const std::vector<Slic3r::Polygon>               &polygons,
 						  const std::vector<std::vector<Slic3r::Polygon> > &unreachable_polygons)
 {
-    z3::set_param("timeout", solver_configuration.optimization_timeout.c_str());
+    set_SolverLimits(solver_configuration);
     
     int last_solvable_bounding_box_size = -1;
 
@@ -1799,7 +1847,7 @@ bool optimize_SequentialWeakPolygonNonoverlapping(z3::solver                    
 
 	bool sat = false;
 	
-	switch (Solver.check(bounding_box_assumptions))
+	switch (check_Counted(Solver, bounding_box_assumptions))
 	{
 	case z3::sat:
 	{
@@ -1857,7 +1905,7 @@ bool optimize_SequentialWeakPolygonNonoverlapping(z3::solver                    
 		{
 		    bool refined_sat = false;
 		    
-		    switch (Solver.check(bounding_box_assumptions))
+		    switch (check_Counted(Solver, bounding_box_assumptions))
 		    {
 		    case z3::sat:
 		    {
@@ -1969,7 +2017,7 @@ bool optimize_SequentialWeakPolygonNonoverlappingCentered(z3::solver            
 							  const std::vector<Slic3r::Polygon>               &polygons,
 							  const std::vector<std::vector<Slic3r::Polygon> > &unreachable_polygons)
 {
-    z3::set_param("timeout", solver_configuration.optimization_timeout.c_str());    
+    set_SolverLimits(solver_configuration);
     
     int last_solvable_bounding_box_size = -1;
 
@@ -2006,7 +2054,7 @@ bool optimize_SequentialWeakPolygonNonoverlappingCentered(z3::solver            
 
 	bool sat = false;
 	
-	switch (Solver.check(bounding_box_assumptions))
+	switch (check_Counted(Solver, bounding_box_assumptions))
 	{
 	case z3::sat:
 	{
@@ -2064,7 +2112,7 @@ bool optimize_SequentialWeakPolygonNonoverlappingCentered(z3::solver            
 		{
 		    bool refined_sat = false;
 
-		    switch (Solver.check(bounding_box_assumptions))
+		    switch (check_Counted(Solver, bounding_box_assumptions))
 		    {
 		    case z3::sat:
 		    {
@@ -2318,7 +2366,7 @@ bool optimize_SequentialWeakPolygonNonoverlappingBinaryCentered(z3::solver      
 								const std::vector<Slic3r::Polygon>               &polygons,
 								const std::vector<std::vector<Slic3r::Polygon> > &unreachable_polygons)
 {
-    z3::set_param("timeout", solver_configuration.optimization_timeout.c_str());    
+    set_SolverLimits(solver_configuration);
    
     coord_t last_solvable_bounding_box_size = -1;
 
@@ -2378,7 +2426,7 @@ bool optimize_SequentialWeakPolygonNonoverlappingBinaryCentered(z3::solver      
 							  polygons,
 							  unreachable_polygons))
 	{
-	    switch (Solver.check(bounding_box_assumptions))
+	    switch (check_Counted(Solver, bounding_box_assumptions))
 	    {
 	    case z3::sat:
 	    {
@@ -2449,7 +2497,7 @@ bool optimize_SequentialWeakPolygonNonoverlappingBinaryCentered(z3::solver      
 								      polygons,
 								      unreachable_polygons))
 		    {
-			switch (Solver.check(bounding_box_assumptions))
+			switch (check_Counted(Solver, bounding_box_assumptions))
 			{
 			case z3::sat:
 			{
@@ -2607,7 +2655,7 @@ bool optimize_ConsequentialWeakPolygonNonoverlappingBinaryCentered(z3::solver   
 								   const ProgressRange                              &progress_range,								   
 								   std::function<void(int)>                          progress_callback)
 {
-    z3::set_param("timeout", solver_configuration.optimization_timeout.c_str());
+    set_SolverLimits(solver_configuration);
     
     #ifdef DEBUG
     {    
@@ -2694,7 +2742,7 @@ bool optimize_ConsequentialWeakPolygonNonoverlappingBinaryCentered(z3::solver   
 							  polygons,
 							  unreachable_polygons))
 	{	    
-	    switch (Solver.check(complete_assumptions))
+	    switch (check_Counted(Solver, complete_assumptions))
 	    {
 	    case z3::sat:
 	    {
@@ -2770,7 +2818,7 @@ bool optimize_ConsequentialWeakPolygonNonoverlappingBinaryCentered(z3::solver   
 									  polygons,
 									  unreachable_polygons))
 			{			    
-			    switch (Solver.check(complete_assumptions))
+			    switch (check_Counted(Solver, complete_assumptions))
 			    {
 			    case z3::sat:
 			    {
@@ -3165,7 +3213,7 @@ bool optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticSweepYX(z3::solver
 	X_HALVING_IN_MAX
     } x_halving = X_HALVING_IN_UNDEFINED;
     
-    z3::set_param("timeout", solver_configuration.optimization_timeout.c_str());
+    set_SolverLimits(solver_configuration);
     
     #ifdef DEBUG
     {    
@@ -3354,7 +3402,7 @@ bool optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticSweepYX(z3::solver
 							  polygons,
 							  unreachable_polygons))
 	{	    
-	    switch (Solver.check(complete_assumptions))
+	    switch (check_Counted(Solver, complete_assumptions))
 	    {
 	    case z3::sat:
 	    {
@@ -3451,7 +3499,7 @@ bool optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticSweepYX(z3::solver
 									  polygons,
 									  unreachable_polygons))
 			{			    
-			    switch (Solver.check(complete_assumptions))
+			    switch (check_Counted(Solver, complete_assumptions))
 			    {
 			    case z3::sat:
 			    {
@@ -3688,7 +3736,7 @@ bool optimize_ConsequentialWeakPolygonNonoverlappingBinaryCentered(z3::solver   
 								   const ProgressRange                              &progress_range,
 								   std::function<void(int)>                          progress_callback)
 {
-    z3::set_param("timeout", solver_configuration.optimization_timeout.c_str());
+    set_SolverLimits(solver_configuration);
     
     #ifdef DEBUG
     {    
@@ -3770,7 +3818,7 @@ bool optimize_ConsequentialWeakPolygonNonoverlappingBinaryCentered(z3::solver   
 							  polygons,
 							  unreachable_polygons))
 	{
-	    switch (Solver.check(complete_assumptions))
+	    switch (check_Counted(Solver, complete_assumptions))
 	    {
 	    case z3::sat:
 	    {
@@ -3895,7 +3943,7 @@ bool optimize_ConsequentialWeakPolygonNonoverlappingBinaryCentered(z3::solver   
 									  polygons,
 									  unreachable_polygons))
 			{
-			    switch (Solver.check(complete_assumptions))
+			    switch (check_Counted(Solver, complete_assumptions))
 			    {
 			    case z3::sat:
 			    {
@@ -4293,7 +4341,7 @@ bool optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticSweepYX(z3::so
 	X_HALVING_IN_MAX
     } x_halving = X_HALVING_IN_UNDEFINED;
     
-    z3::set_param("timeout", solver_configuration.optimization_timeout.c_str());
+    set_SolverLimits(solver_configuration);
     
     #ifdef DEBUG
     {    
@@ -4504,7 +4552,7 @@ bool optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticSweepYX(z3::so
 							     polygons,
 							     unreachable_polygons))
 	{
-	    switch (Solver.check(complete_assumptions))
+	    switch (check_Counted(Solver, complete_assumptions))
 	    {
 	    case z3::sat:
 	    {
@@ -4606,7 +4654,7 @@ bool optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticSweepYX(z3::so
 									     polygons,
 									     unreachable_polygons))
 			{			    
-			    switch (Solver.check(complete_assumptions))
+			    switch (check_Counted(Solver, complete_assumptions))
 			    {
 			    case z3::sat:
 			    {
@@ -4867,7 +4915,7 @@ bool optimize_ConsequentialWeakPolygonNonoverlappingBinaryCentered(z3::solver   
     assert(Slic3r::Biz::Algorithms::Polygon::is_counter_clockwise(solver_configuration.plate_bounding_polygon));
     assert(solver_configuration.plate_bounding_polygon.points.size() > 0);
 	   
-    z3::set_param("timeout", solver_configuration.optimization_timeout.c_str());
+    set_SolverLimits(solver_configuration);
     
     #ifdef DEBUG
     {    
@@ -4996,7 +5044,7 @@ bool optimize_ConsequentialWeakPolygonNonoverlappingBinaryCentered(z3::solver   
 							  polygons,
 							  unreachable_polygons))
 	{
-	    switch (Solver.check(complete_assumptions))
+	    switch (check_Counted(Solver, complete_assumptions))
 	    {
 	    case z3::sat:
 	    {
@@ -5090,7 +5138,7 @@ bool optimize_ConsequentialWeakPolygonNonoverlappingBinaryCentered(z3::solver   
 									  polygons,
 									  unreachable_polygons))
 			{			    
-			    switch (Solver.check(complete_assumptions))
+			    switch (check_Counted(Solver, complete_assumptions))
 			    {
 			    case z3::sat:
 			    {
@@ -5493,7 +5541,7 @@ bool optimize_SubglobalSequentialPolygonNonoverlapping(const SolverConfiguration
 	int remaining_polygon = 0;
 	for(int object_group_size = MIN((unsigned int)solver_configuration.object_group_size, polygons.size() - curr_polygon); object_group_size > 0; --object_group_size)
 	{
-	    z3::set_param("timeout", solver_configuration.optimization_timeout.c_str());
+	    set_SolverLimits(solver_configuration);
 	    
 	    z3::context z_context;
 	    z3::solver z_solver(z_context);
@@ -5728,7 +5776,7 @@ bool optimize_SubglobalSequentialPolygonNonoverlappingCentered(const SolverConfi
 	int remaining_polygon = 0;
 	for(int object_group_size = MIN((unsigned int)solver_configuration.object_group_size, polygons.size() - curr_polygon); object_group_size > 0; --object_group_size)
 	{
-	    z3::set_param("timeout", solver_configuration.optimization_timeout.c_str());
+	    set_SolverLimits(solver_configuration);
 	    
 	    z3::context z_context;
 	    z3::solver z_solver(z_context);
@@ -5978,7 +6026,7 @@ bool optimize_SubglobalSequentialPolygonNonoverlappingBinaryCentered(const Solve
 
 	for(int object_group_size = MIN((unsigned int)solver_configuration.object_group_size, polygons.size() - curr_polygon); object_group_size > 0; --object_group_size)
 	{
-	    z3::set_param("timeout", solver_configuration.optimization_timeout.c_str());
+	    set_SolverLimits(solver_configuration);
 	    
 	    z3::context z_context;
 	    z3::solver z_solver(z_context);
@@ -6240,7 +6288,7 @@ bool optimize_SubglobalConsequentialPolygonNonoverlappingBinaryCentered(const So
     for (unsigned int curr_polygon = 0; curr_polygon < polygons.size(); /* nothing */)
     {	    
 	bool optimized = false;
-	z3::set_param("timeout", solver_configuration.optimization_timeout.c_str());
+	set_SolverLimits(solver_configuration);
 	    
 	z3::context z_context;
 	z3::solver z_solver(z_context);
@@ -6656,7 +6704,7 @@ bool optimize_SubglobalConsequentialPolygonWithoutWipeTowerNonoverlappingViaTact
     for (curr_polygon = 0; curr_polygon < solvable_objects.size(); /* nothing */)
     {
 	bool optimized = false;
-	z3::set_param("timeout", solver_configuration.optimization_timeout.c_str());
+	set_SolverLimits(solver_configuration);
 	    
 	z3::context z_context;
 	z3::solver z_solver(z_context);
@@ -7060,7 +7108,7 @@ bool optimize_SubglobalConsequentialPolygonWithWipeTowerNonoverlappingViaTactic(
     for (curr_polygon = 0; curr_polygon < (int)solvable_objects.size(); /* nothing */) 
     {	
 	bool optimized = false;
-	z3::set_param("timeout", solver_configuration.optimization_timeout.c_str());
+	set_SolverLimits(solver_configuration);
 	    
 	z3::context z_context;
 	z3::solver z_solver(z_context);

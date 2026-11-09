@@ -264,10 +264,10 @@ KeyCode get_key_code_from_event(const wxKeyEvent& event)
     return KeyCode::None;
 }
 
-static wxGLAttributes create_wxglattributes(bool multisample)
+static wxGLAttributes create_wxglattributes(bool multisample, int alpha_bits)
 {
     wxGLAttributes ret;
-    ret.PlatformDefaults().DoubleBuffer().RGBA().MinRGBA(8, 8, 8, 8).Depth(24);
+    ret.PlatformDefaults().DoubleBuffer().RGBA().MinRGBA(8, 8, 8, alpha_bits).Depth(24);
     if (multisample) {
         ret.SampleBuffers(1).Samplers(4);
     }
@@ -282,11 +282,16 @@ static wxGLAttributes create_wxglattributes(bool multisample)
 static wxGLAttributes create_wxglattributes()
 {
     // Displays without multisampled visuals (e.g. Xvfb) get a canvas without antialiasing.
-    wxGLAttributes ret = create_wxglattributes(true);
+    wxGLAttributes ret = create_wxglattributes(true, 8);
     if (wxGLCanvas::IsDisplaySupported(ret)) {
         return ret;
     }
-    ret = create_wxglattributes(false);
+    ret = create_wxglattributes(false, 8);
+    if (wxGLCanvas::IsDisplaySupported(ret)) {
+        return ret;
+    }
+    // Some displays have no visual with an alpha channel. 2.x had the same fallback (OpenGLManager::create_wxglcanvas).
+    ret = create_wxglattributes(false, 0);
     DEBUG_ASSERT(wxGLCanvas::IsDisplaySupported(ret));
     return ret;
 }

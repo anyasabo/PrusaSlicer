@@ -110,9 +110,6 @@ public:
         Biz::ProjectInteractor& project_interactor,
         std::function<Biz::ObjectList::ListRow()> get_row
     );
-
-private:
-    Yoga::Icon* m_icon{nullptr};
 };
 
 class ConfigContainerBedItem : public Biz::DataObserver<Biz::ObjectList::Bed>, public Yoga::Item

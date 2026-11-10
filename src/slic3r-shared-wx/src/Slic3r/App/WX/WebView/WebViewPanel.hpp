@@ -61,7 +61,9 @@ private:
     std::vector<std::string> m_script_message_hadler_names;
 
 
+#ifndef __linux__
     bool m_busy_cursor_set {false};
+#endif // !__linux__
     bool m_load_error_page{false};
     /**
      * @brief Set by the logic for a failed load (AbstractBrowserLogic::on_load_error), run instead

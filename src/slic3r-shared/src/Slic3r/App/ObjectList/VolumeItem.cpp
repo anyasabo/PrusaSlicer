@@ -292,8 +292,7 @@ VolumesItem::VolumesItem(
     Biz::ProjectInteractor& project_interactor,
     ContextMenuRequester& context_menu_requester,
     std::function<Biz::ObjectList::ListRow()> get_row
-) :
-    m_project_interactor(project_interactor)
+)
 {
     set_orientation(Orientation::Vertical);
 

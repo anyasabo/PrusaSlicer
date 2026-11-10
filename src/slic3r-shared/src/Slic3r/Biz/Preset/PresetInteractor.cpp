@@ -42,7 +42,7 @@ using Slic3r::Domain::Vec2ds;
 namespace Slic3r::Biz::Preset {
 namespace {
 
-void dump_ep_info(const Domain::Preset::EvaluatedPrinterPreset& preset)
+[[maybe_unused]] void dump_ep_info(const Domain::Preset::EvaluatedPrinterPreset& preset)
 {
     SPDLOG_INFO("HwConfig: {} ({})", preset.hw_config.name, preset.hw_config.id);
     SPDLOG_INFO("Printer: {} ({})", preset.preset.name, preset.preset.id);
@@ -4861,17 +4861,6 @@ PresetInteractorConfigContainerContext& PresetInteractor::get_or_create_config_c
 
 namespace {
 using Domain::Preset::HwPrinterConfig;
-using Domain::Preset::HwPrinterConfigs;
-
-const HwPrinterConfig*
-find_same_config(const HwPrinterConfigs& bundle_configs, const HwPrinterConfig& hw_config)
-{
-    auto it = std::ranges::find_if(
-        bundle_configs,
-        [&hw_config](const HwPrinterConfig& cfg) { return hw_config.has_same_values(cfg); }
-    );
-    return &*it;
-}
 
 template <typename T>
 concept HavingPresetWithId = requires(T a) {

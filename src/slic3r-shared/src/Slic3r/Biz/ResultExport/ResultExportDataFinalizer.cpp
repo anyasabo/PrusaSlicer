@@ -157,7 +157,7 @@ void ResultExportDataFinalizer::dispatch_success(PhysicalPrinter::PhysicalPrinte
 {
     {
         std::lock_guard<std::mutex> lock(m_dispatcher_mutex);
-        bool dispatched = m_dispatcher.dispatch_on_main_thread([this, config = std::move(config),  data = std::move(data)]() mutable {
+        m_dispatcher.dispatch_on_main_thread([this, config = std::move(config),  data = std::move(data)]() mutable {
             this->invoke_listeners<IResultExportBinarizeListener>([&config, &data](auto* listener) mutable {
                 listener->on_result_export_binarize_success(std::move(config), std::move(data));
             }); 
@@ -172,7 +172,7 @@ void ResultExportDataFinalizer::dispatch_fail(
 {
     {
         std::lock_guard<std::mutex> lock(m_dispatcher_mutex);
-        bool dispatched = m_dispatcher.dispatch_on_main_thread([this, destination_path, message]() {
+        m_dispatcher.dispatch_on_main_thread([this, destination_path, message]() {
             this->invoke_listeners<IResultExportBinarizeListener>([&destination_path, &message](auto* listener) {
                 listener->on_result_export_binarize_fail(destination_path, message);
             });

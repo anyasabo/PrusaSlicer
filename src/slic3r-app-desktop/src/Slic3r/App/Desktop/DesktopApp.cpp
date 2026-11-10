@@ -494,7 +494,7 @@ bool DesktopApp::OnInit()
 
     m_project_saver = std::make_shared<ProjectSaver>(*m_project_interactor, *m_thumbnail_store);
 
-    m_main_frame = new MainFrame(m_workbench, *m_project_interactor, navigator, m_project_saver);
+    m_main_frame = new MainFrame(*m_project_interactor, navigator, m_project_saver);
     if (m_init_params.misc.test_mode) {
         m_main_frame->show_testing_title(m_init_params.misc.test_mode->port);
         Yoga::Item::set_test_mode(true);
@@ -628,7 +628,6 @@ void DesktopApp::finish_init()
     m_preview_module = std::make_unique<Preview::PreviewRenderModule>(
         m_workbench,
         *m_project_interactor,
-        *m_undo_store,
         m_thumbnail_store,
         m_thumbnail_store_updater,
         m_thumbnail_image_generator,

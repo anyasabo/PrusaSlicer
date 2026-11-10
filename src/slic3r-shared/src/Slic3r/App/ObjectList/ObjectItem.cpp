@@ -95,7 +95,7 @@ void ObjectButton::set_callbacks(
 {
     Biz::Scene::SceneInteractor& scene_interactor = project_interactor.scene_interactor();
 
-    m_on_printable_toggled = [&scene_interactor, get_row, this](bool printable)
+    m_on_printable_toggled = [&scene_interactor, get_row](bool printable)
     { scene_interactor.set_printable(Domain::ElementRef{get_row().object_id}, printable); };
 
     m_name_editing->callbacks().text_edited = [this, &scene_interactor, get_row]()

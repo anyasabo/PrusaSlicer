@@ -1318,3 +1318,65 @@ void preprocessing_test_6(void)
 
 
 /*----------------------------------------------------------------*/
+
+TEST_CASE("Decimation of a right triangle stops", "[Sequential Arrangement Preprocessing]")
+{
+    // The footprint of a real object (a fin). The center of its bounding box is on the hypotenuse. The decimation
+    // grew the polygon about that point, so the hypotenuse did not move, and the loop did not stop.
+    const Polygon polygon({ { -33987000, -19265700 },
+			    { -33910900, -19341900 },
+			    { -33818500, -19434300 },
+			    { -22030100, -31222700 },
+			    { -21987000, -31265700 },
+			    {  33987000, -31265700 },
+			    {  30479200, -28038700 },
+			    { -30967800,  28488300 },
+			    { -33987000,  31265700 } });
+
+    SolverConfiguration solver_configuration;
+
+    for (bool extra_safety : { false, true })
+    {
+	Polygon decimated_polygon;
+	decimate_PolygonForSequentialSolver(solver_configuration, polygon, decimated_polygon, extra_safety);
+
+	REQUIRE(decimated_polygon.points.size() >= 3);
+	for (const Point &point : polygon.points)
+	{
+	    REQUIRE(Slic3r::Biz::Algorithms::Polygon::contains(decimated_polygon, point));
+	}
+	// The polygon must not grow much: the bounding box of the original is a limit.
+	const BoundingBox box = get_extents(decimated_polygon);
+	const BoundingBox original_box = get_extents(polygon);
+	REQUIRE(box.max.x() - box.min.x() <= 2 * (original_box.max.x() - original_box.min.x()));
+    }
+}
+
+
+/*----------------------------------------------------------------*/
+
+TEST_CASE("Decimation fallback keeps the protection zone", "[Sequential Arrangement Preprocessing]")
+{
+    // A large tolerance leaves fewer than 4 points, so the decimation takes the bounding box. With extra safety,
+    // that box must contain the protection zone, not only the original polygon.
+    const Polygon polygon({ { -10000000, -10000000 },
+			    {  10000000, -10000000 },
+			    {  10000000,  10000000 },
+			    { -10000000,  10000000 } });
+
+    Polygon extended_polygon;
+    extend_PolygonConvexProtectionZone(polygon, extended_polygon);
+    REQUIRE(get_extents(extended_polygon).max.x() > get_extents(polygon).max.x());
+
+    Polygon decimated_polygon;
+    decimate_PolygonForSequentialSolver(1e9, polygon, decimated_polygon, true);
+
+    REQUIRE(decimated_polygon.points.size() >= 3);
+    for (const Point &point : extended_polygon.points)
+    {
+	REQUIRE(Slic3r::Biz::Algorithms::Polygon::contains(decimated_polygon, point));
+    }
+}
+
+
+/*----------------------------------------------------------------*/

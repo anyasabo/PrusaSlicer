@@ -45,6 +45,32 @@ bool ExportDestinationInteractor::can_select(ExportDestination destination) cons
     return false;
 }
 
+std::optional<ExportDestination> ExportDestinationInteractor::printer_destination() const
+{
+    if (m_physical_printer_interactor.is_printer_upload_selected()) {
+        return ExportDestination::PrintHost;
+    }
+    if (m_physical_printer_interactor.is_connect_printer_selected() && can_select(ExportDestination::Connect)) {
+        return ExportDestination::Connect;
+    }
+    return std::nullopt;
+}
+
+bool ExportDestinationInteractor::follow_printer()
+{
+    if (m_explicit_selection) {
+        return false;
+    }
+    const std::optional<ExportDestination> destination = printer_destination();
+    if (!destination) {
+        return false;
+    }
+    if (*destination != m_selected) {
+        apply(*destination);
+    }
+    return true;
+}
+
 void ExportDestinationInteractor::apply(ExportDestination destination)
 {
     m_selected = destination;
@@ -57,15 +83,20 @@ void ExportDestinationInteractor::apply(ExportDestination destination)
 
 void ExportDestinationInteractor::select(ExportDestination destination)
 {
-    m_container_to_destination_map[m_current_container] = destination;
+    m_container_to_destination_map[m_current_container] = {destination, true};
     m_explicit_selection = true;
     apply(destination);
 }
 
 void ExportDestinationInteractor::select_default()
 {
+    // After a reset, the destination follows the selected printer again. Else the result of a project load
+    // depends on the order of the printer and the container events.
     m_explicit_selection = false;
-    apply(ExportDestination::LocalDrive);
+    if (auto it = m_container_to_destination_map.find(m_current_container); it != m_container_to_destination_map.end()) {
+        it->second.explicit_selection = false;
+    }
+    apply(printer_destination().value_or(ExportDestination::LocalDrive));
 }
 
 void ExportDestinationInteractor::ensure_valid()
@@ -96,13 +127,23 @@ void ExportDestinationInteractor::on_selected_config_container_changed(
 {
     m_current_container = ContainerKey{project_id, container_id};
 
-    if (auto it = m_container_to_destination_map.find(m_current_container); it != m_container_to_destination_map.end()) {
-        if (can_select(it->second)) {
-            apply(it->second);
-            return;
+    // Each container keeps its own selection. A new container starts with the current one.
+    const auto it = m_container_to_destination_map
+                        .try_emplace(m_current_container, ContainerSelection{m_selected, m_explicit_selection})
+                        .first;
+    m_explicit_selection = it->second.explicit_selection;
+
+    // The physical printer interactor gets the container change first, so the printer of the new container is
+    // already selected here. Its on_selected_physical_printer_changed() ran while m_current_container was still
+    // the old container.
+    if (follow_printer()) {
+        return;
+    }
+
+    if (can_select(it->second.destination)) {
+        if (it->second.destination != m_selected) {
+            apply(it->second.destination);
         }
-    } else if (can_select(m_selected)) {
-        m_container_to_destination_map.emplace(m_current_container, m_selected);
         return;
     }
 
@@ -118,8 +159,9 @@ void ExportDestinationInteractor::on_removable_drive_status_changed(
         ensure_valid();
         return;
     }
+    // A destination that follows the printer stays.
     if (m_explicit_selection || m_last_used != ExportDestination::RemovableDrive
-        || m_selected == ExportDestination::RemovableDrive) {
+        || m_selected == ExportDestination::RemovableDrive || m_selected == printer_destination()) {
         return;
     }
     apply(ExportDestination::RemovableDrive);
@@ -127,15 +169,18 @@ void ExportDestinationInteractor::on_removable_drive_status_changed(
 
 void ExportDestinationInteractor::on_selected_physical_printer_changed()
 {
+    // The app also selects a printer without a user pick: the last used printer at the start, the printer of a
+    // project or a bed. The destination follows it, unless the user selected a destination.
+    if (follow_printer()) {
+        return;
+    }
     ensure_valid();
 }
 
 void ExportDestinationInteractor::on_physical_printer_picked()
 {
-    if (m_physical_printer_interactor.is_printer_upload_selected()) {
-        select(ExportDestination::PrintHost);
-    } else if (m_physical_printer_interactor.is_connect_printer_selected() && can_select(ExportDestination::Connect)) {
-        select(ExportDestination::Connect);
+    if (const std::optional<ExportDestination> destination = printer_destination()) {
+        select(*destination);
     }
 }
 

@@ -315,6 +315,7 @@ TEST_CASE_METHOD(
 namespace {
 
 using Slic3r::Biz::PhysicalPrinter::FileSystemExport;
+using Slic3r::Biz::PhysicalPrinter::PrinterUpload;
 using Slic3r::Biz::PhysicalPrinter::PhysicalPrinterConfig;
 using Slic3r::Biz::PhysicalPrinter::PhysicalPrinterInteractor;
 
@@ -1702,4 +1703,139 @@ TEST_CASE_METHOD(
         presets()
             .has_common_print_preset(std::vector<bool>(selected_preset().materials.size(), true))
     );
+}
+
+namespace {
+
+// A stored printer with a PrusaLink connection. It is saved, but not picked: a pick also selects the destination.
+std::string save_prusalink_printer(PhysicalPrinterFromProjectFixture& fixture, const std::string& name)
+{
+    PhysicalPrinterConfig printer;
+    printer.payload   = PrinterUpload{Slic3r::Domain::PrintHostType::PrusaLink, "key"};
+    printer.name      = name;
+    printer.hw_config = fixture.current_hw_config();
+    fixture.stored_uuids.push_back(fixture.physical_printers().save_physical_printer(printer));
+    return fixture.stored_uuids.back();
+}
+
+} // namespace
+
+TEST_CASE_METHOD(
+    PhysicalPrinterFromProjectFixture,
+    "Export destination follows a printer that the app selects",
+    "[ProjectInteractor][PhysicalPrinter][ExportDestination]"
+)
+{
+    using Slic3r::Biz::ExportDestination::ExportDestination;
+    const std::string uuid = save_prusalink_printer(*this, "Link printer");
+    selected_config_container().physical_printer_selection() = {uuid, "Link printer"};
+    const fs::path path = store_selected_project();
+    REQUIRE(project_interactor->export_destination_interactor().selected() != ExportDestination::PrintHost);
+
+    // The load selects the printer of the project. The user does not pick it.
+    load(path);
+
+    REQUIRE(physical_printers().selected_uuid() == uuid);
+    CHECK(project_interactor->export_destination_interactor().selected() == ExportDestination::PrintHost);
+}
+
+TEST_CASE_METHOD(
+    PhysicalPrinterFromProjectFixture,
+    "Export destination selected by the user stays when the app selects a printer",
+    "[ProjectInteractor][PhysicalPrinter][ExportDestination]"
+)
+{
+    using Slic3r::Biz::ExportDestination::ExportDestination;
+    const std::string uuid = save_prusalink_printer(*this, "Link printer");
+    selected_config_container().physical_printer_selection() = {uuid, "Link printer"};
+    const fs::path path = store_selected_project();
+    project_interactor->export_destination_interactor().select(ExportDestination::LocalDrive);
+
+    load(path);
+
+    REQUIRE(physical_printers().selected_uuid() == uuid);
+    CHECK(project_interactor->export_destination_interactor().selected() == ExportDestination::LocalDrive);
+}
+
+TEST_CASE_METHOD(
+    PhysicalPrinterFromProjectFixture,
+    "Export destination follows the printer after the selected destination becomes invalid",
+    "[ProjectInteractor][PhysicalPrinter][ExportDestination]"
+)
+{
+    using Slic3r::Biz::ExportDestination::ExportDestination;
+    using Slic3r::Biz::RemovableDrive::RemovableDriveStatus;
+    if (project_interactor->removable_drive_service().has_removable_drives()) {
+        SKIP("This machine has a removable drive, so the drive destination stays valid.");
+    }
+    auto& destinations = project_interactor->export_destination_interactor();
+    physical_printers().select_uuid(save_prusalink_printer(*this, "Link printer"));
+    // The user selects the drive. Then the drive goes away: the same reset as a logout for Connect.
+    destinations.select(ExportDestination::RemovableDrive);
+
+    destinations.on_removable_drive_status_changed("/media/stick", RemovableDriveStatus::Removed);
+
+    CHECK(destinations.selected() == ExportDestination::PrintHost);
+}
+
+TEST_CASE_METHOD(
+    PhysicalPrinterFromProjectFixture,
+    "Export destination of a config container stays after a reset in another container",
+    "[ProjectInteractor][PhysicalPrinter][ExportDestination]"
+)
+{
+    using Slic3r::Biz::ExportDestination::ExportDestination;
+    using Slic3r::Biz::RemovableDrive::RemovableDriveStatus;
+    if (project_interactor->removable_drive_service().has_removable_drives()) {
+        SKIP("This machine has a removable drive, so the drive destination stays valid.");
+    }
+    auto& destinations = project_interactor->export_destination_interactor();
+    const std::string uuid = save_prusalink_printer(*this, "Link printer");
+    const SelectionId first_container = project_interactor->selected_config_container_id();
+    selected_config_container().physical_printer_selection() = {uuid, "Link printer"};
+    physical_printers().select_uuid(uuid);
+    destinations.select(ExportDestination::LocalDrive);
+
+    project_interactor->add_config_container();
+    destinations.select(ExportDestination::RemovableDrive);
+    destinations.on_removable_drive_status_changed("/media/stick", RemovableDriveStatus::Removed);
+    project_interactor->select_config_container(first_container);
+
+    REQUIRE(physical_printers().selected_uuid() == uuid);
+    CHECK(destinations.selected() == ExportDestination::LocalDrive);
+}
+
+TEST_CASE_METHOD(
+    PhysicalPrinterFromProjectFixture,
+    "Export destination that follows a printer stays when a drive is inserted",
+    "[ProjectInteractor][PhysicalPrinter][ExportDestination]"
+)
+{
+    using Slic3r::Biz::ExportDestination::ExportDestination;
+    using Slic3r::Biz::RemovableDrive::RemovableDriveStatus;
+    auto& destinations = project_interactor->export_destination_interactor();
+    const std::string uuid = save_prusalink_printer(*this, "Link printer");
+    selected_config_container().physical_printer_selection() = {uuid, "Link printer"};
+    const fs::path path = store_selected_project();
+    destinations.remember_used(ExportDestination::RemovableDrive);
+    load(path);
+    REQUIRE(destinations.selected() == ExportDestination::PrintHost);
+
+    destinations.on_removable_drive_status_changed("/media/stick", RemovableDriveStatus::Inserted);
+
+    CHECK(destinations.selected() == ExportDestination::PrintHost);
+}
+
+TEST_CASE_METHOD(
+    PhysicalPrinterFromProjectFixture,
+    "Export destination follows a picked printer",
+    "[ProjectInteractor][PhysicalPrinter][ExportDestination]"
+)
+{
+    using Slic3r::Biz::ExportDestination::ExportDestination;
+    const std::string uuid = save_prusalink_printer(*this, "Link printer");
+
+    physical_printers().select_uuid(uuid);
+
+    CHECK(project_interactor->export_destination_interactor().selected() == ExportDestination::PrintHost);
 }

@@ -71,6 +71,13 @@ public:
     void on_user_account_logged_out() override;
 
 private:
+    /// The destination that the selected physical printer gives: its own upload (PrintHost), or Connect for a
+    /// Connect printer. std::nullopt if the printer gives none, or if that destination cannot be selected.
+    std::optional<ExportDestination> printer_destination() const;
+    /// If the user did not select a destination, use the destination of the selected physical printer.
+    /// Returns true if it applied one.
+    bool follow_printer();
+
     void restore_last_used_selection();
     void apply(ExportDestination destination);
     void select_default();
@@ -83,7 +90,13 @@ private:
 
     using ContainerKey = std::pair<Domain::SelectionId, Domain::SelectionId>;
     ContainerKey m_current_container{0, 0};
-    std::map<ContainerKey, ExportDestination> m_container_to_destination_map;
+    struct ContainerSelection
+    {
+        ExportDestination destination;
+        // True if the user selected the destination. Then it does not follow the printer of the container.
+        bool explicit_selection;
+    };
+    std::map<ContainerKey, ContainerSelection> m_container_to_destination_map;
 
     ExportDestination m_selected{ExportDestination::LocalDrive};
     bool m_explicit_selection{false};

@@ -1166,6 +1166,7 @@ set(SLIC3R_SHARED_FILES
         src/Slic3r/Biz/Format/3mf/Model3mf.cpp
         src/Slic3r/Biz/Format/3mf/Model3mf.hpp
         src/Slic3r/Biz/Format/3mf/ModelMap.hpp
+        src/Slic3r/Biz/Format/3mf/PaintingValidation.cpp
         src/Slic3r/Biz/Format/3mf/PrusaFile.cpp
         src/Slic3r/Biz/Format/3mf/PrusaFile.hpp
         src/Slic3r/Biz/Format/3mf/Relations.cpp
@@ -1849,6 +1850,7 @@ if(SLIC3R_BUILD_TESTS)
 
             test/Slic3r/Biz/Format/3MFTests.cpp
             test/Slic3r/Biz/Format/STEPTests.cpp
+            test/Slic3r/Biz/Format/STLTests.cpp
 
             test/Slic3r/Biz/BundleCacheTests.cpp
 

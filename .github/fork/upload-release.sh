@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Uploads the files of build/package to the GitHub release of a tag. If the release does not exist, it is made, as a
-# pre-release (the base is an upstream alpha). A file with the same name is replaced.
+# pre-release (the base is an upstream pre-release). A file with the same name is replaced.
 # The CI workflow and a local machine (for example the Linux build of a devspace) run this same script.
 #
 # Usage: .github/fork/upload-release.sh TAG

@@ -1,6 +1,6 @@
-# PrusaSlicer 3.0 alpha: fork anyasabo/PrusaSlicer
+# PrusaSlicer 3.0 beta: fork anyasabo/PrusaSlicer
 
-This is not an official Prusa build. It is PrusaSlicer 3.0 alpha from Prusa Research, with changes for sequential
+This is not an official Prusa build. It is PrusaSlicer 3.0 beta from Prusa Research, with changes for sequential
 printing ("Complete individual objects"). Source: https://github.com/anyasabo/PrusaSlicer, branch `anya/main`.
 License: AGPL-3.0, as upstream.
 
@@ -12,7 +12,7 @@ License: AGPL-3.0, as upstream.
   extruder and the gantry of each Prusa printer.
 - Corrected toolhead data for the CORE One printers (a second slice of the toolhead, a 99 mm ceiling).
 
-The settings and profiles are the same as upstream 3.0 alpha. This build uses the same profile directory.
+The settings and profiles are the same as upstream 3.0 beta. This build uses the same profile directory.
 
 ## Install
 

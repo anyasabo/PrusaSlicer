@@ -37,9 +37,9 @@ setting lets `gh workflow run` start a workflow that is not on `master`. Then al
 
 ## Release
 
-1. Tag `anya/main`: `git tag -a v3.0.0-alpha14-anya.1 -m "..."`, then push the tag.
+1. Tag `anya/main`: `git tag -a v3.0.0-beta1-anya.1 -m "..."`, then push the tag.
 2. CI builds macOS arm64 and Linux x86_64 and uploads them to the release of the tag (a pre-release).
-3. A local build can also upload: `.github/fork/upload-release.sh v3.0.0-alpha14-anya.1` (it uses `gh`).
+3. A local build can also upload: `.github/fork/upload-release.sh v3.0.0-beta1-anya.1` (it uses `gh`).
 
 The version is upstream `SLIC3R_VERSION`, with the suffix after `+` in the build ID (see `version.inc`). The suffix
 comes from the tag: `anya.1`. A build without a tag gets `anya-dev.<commit>`. The build ID is in a generated

@@ -1,4 +1,4 @@
-**Not an official Prusa build.** PrusaSlicer 3.0 alpha with changes for sequential printing. Read
+**Not an official Prusa build.** PrusaSlicer 3.0 beta with changes for sequential printing. Read
 [README-binary.md](https://github.com/anyasabo/PrusaSlicer/blob/anya/main/.github/fork/README-binary.md) before you
 install (macOS: the app has no Apple signature).
 
@@ -10,6 +10,7 @@ install (macOS: the app has no Apple signature).
   solver if it can save a plate.
 - CORE One printers: the second toolhead slice and the 99 mm ceiling.
 - Fixes in libseqarrange: an overflow that gave layouts with collisions, and smaller errors.
+- The 3MF, STL and OBJ loaders reject malformed files that made the application crash.
 
 ## Files
 

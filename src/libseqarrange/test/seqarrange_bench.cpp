@@ -19,9 +19,15 @@
 //
 // Usage: seqarrange_bench --geometries geometries.json [--printers A,B] [--rlimit N] [--timeout MS]
 //                         [--repeat N] [--decimation low|high|none] [--max-refines N] [--group-size N]
-//                         [--no-fork] [--greedy] FILE_OR_DIR ...
+//                         [--no-fork] [--greedy] [--solver NAME] [--rotations] [--threads N] FILE_OR_DIR ...
 // --greedy: schedule_ObjectsForSequentialPrintGreedy(), a greedy placement with no-fit regions, without z3. A unit of
 // glued instances that does not fit on one plate is split, so that each case gives a result.
+// --solver: serial (default, schedule_ObjectsForSequentialPrint()), greedy (the same as --greedy), or one of the
+// portfolio solvers of 3.0.0-beta1: tactic, ordering, combined (schedule_ObjectsForSequentialPrint_via*Portfolio()).
+// --rotations: SolverConfiguration::allow_object_rotations. Only the portfolio solvers read it. For a rotated
+// layout, the bench checks the polygons that it rotates itself, without the rotation option (see rotated_objects()),
+// and writes the result of the libseqarrange check to "lib_check".
+// --threads: SolverConfiguration::number_of_threads of the portfolio solvers. serial and greedy ignore it.
 // --max-refines, --group-size: SolverConfiguration::max_refines and object_group_size (defaults 2 and 4).
 // Each run is in a child process (see run()). --no-fork runs all in this process, for a profiler.
 // --decimation: the tolerance of the polygon decimation. "low" (0.15 mm) is the default of SolverConfiguration,
@@ -32,6 +38,7 @@
 #include "seq_preprocess.hpp"
 #include "seq_sequential.hpp"
 #include "seq_utilities.hpp"
+#include "Slic3r/Biz/Algorithms/Polygon.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -202,7 +209,7 @@ struct Result
     std::string error;
 };
 
-bool greedy_mode = false;
+std::string solver_mode = "serial";
 
 Result run_here(const SolverConfiguration& config, const PrinterGeometry& printer, const std::vector<ObjectToPrint>& objects)
 {
@@ -210,8 +217,16 @@ Result run_here(const SolverConfiguration& config, const PrinterGeometry& printe
     reset_SolverStatistics();
     const auto t0 = std::chrono::steady_clock::now();
     try {
-        r.plates = greedy_mode ? schedule_ObjectsForSequentialPrintGreedy(config, printer, objects, true)
-                               : schedule_ObjectsForSequentialPrint(config, printer, objects);
+        if (solver_mode == "greedy")
+            r.plates = schedule_ObjectsForSequentialPrintGreedy(config, printer, objects, true);
+        else if (solver_mode == "tactic")
+            r.plates = schedule_ObjectsForSequentialPrint_viaTacticPortfolio(config, printer, objects);
+        else if (solver_mode == "ordering")
+            r.plates = schedule_ObjectsForSequentialPrint_viaOrderingPortfolio(config, printer, objects);
+        else if (solver_mode == "combined")
+            r.plates = schedule_ObjectsForSequentialPrint_viaCombinedPortfolio(config, printer, objects);
+        else
+            r.plates = schedule_ObjectsForSequentialPrint(config, printer, objects);
     } catch (const std::exception& e) {
         r.error = e.what();
     }
@@ -229,7 +244,7 @@ std::string serialize(const Result& r)
        << r.stats.unknown << "\n";
     for (const ScheduledPlate& p : r.plates) {
         for (const ScheduledObject& o : p.scheduled_objects)
-            ss << o.id << " " << o.x << " " << o.y << " ";
+            ss << o.id << " " << o.x << " " << o.y << " " << o.yaw << " ";
         ss << "\n";
     }
     return ss.str();
@@ -248,8 +263,9 @@ Result deserialize(const std::string& text)
         std::istringstream ls(line);
         int id;
         coord_t x, y;
-        while (ls >> id >> x >> y)
-            p.scheduled_objects.emplace_back(id, x, y);
+        double yaw;
+        while (ls >> id >> x >> y >> yaw)
+            p.scheduled_objects.emplace_back(id, x, y, yaw);
         r.plates.push_back(p);
     }
     return r;
@@ -324,13 +340,37 @@ struct Extents
     double area_mm2() const { return empty() ? 0. : (max_x - min_x) * 1e-6 * ((max_y - min_y) * 1e-6); }
 };
 
+// The objects with their polygons rotated by the yaw of the layout (about the origin, as libseqarrange rotates
+// them), and the layout with a yaw of 0. The check of these with allow_object_rotations off does not use the
+// rotation code of libseqarrange.
+std::pair<std::vector<ObjectToPrint>, std::vector<ScheduledPlate>> rotated_objects(const std::vector<ObjectToPrint>& objects,
+                                                                                const std::vector<ScheduledPlate>& plates)
+{
+    std::map<int, double> yaw;
+    std::vector<ScheduledPlate> unrotated = plates;
+    for (ScheduledPlate& p : unrotated)
+        for (ScheduledObject& o : p.scheduled_objects) {
+            yaw[o.id] = o.yaw;
+            o.yaw = 0.;
+        }
+    std::vector<ObjectToPrint> rotated = objects;
+    for (ObjectToPrint& o : rotated)
+        if (const double a = yaw[o.id]; a != 0.)
+            for (auto& height_polygon : o.pgns_at_height) {
+                Slic3r::Polygons polygons{height_polygon.second};
+                Slic3r::Biz::Algorithms::Polygon::rotate(polygons, a);
+                height_polygon.second = polygons.front();
+            }
+    return {rotated, unrotated};
+}
+
 std::string layout_key(const std::vector<ScheduledPlate>& plates)
 {
     std::ostringstream ss;
     for (const ScheduledPlate& p : plates) {
         ss << "|";
         for (const ScheduledObject& o : p.scheduled_objects)
-            ss << o.id << ":" << o.x << "," << o.y << ";";
+            ss << o.id << ":" << o.x << "," << o.y << (o.yaw != 0. ? "@" + std::to_string(o.yaw) : std::string()) << ";";
     }
     return ss.str();
 }
@@ -368,6 +408,8 @@ int main(int argc, char** argv)
     bool in_child = true;
     int max_refines = 0;      // 0: the default of SolverConfiguration
     int group_size = 0;       // 0: the default of SolverConfiguration
+    bool rotations = false;
+    int threads = 0;          // 0: the default of SolverConfiguration
     std::vector<fs::path> inputs;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
@@ -397,7 +439,19 @@ int main(int argc, char** argv)
         else if (a == "--no-fork")
             in_child = false;
         else if (a == "--greedy")
-            greedy_mode = true;
+            solver_mode = "greedy";
+        else if (a == "--solver") {
+            solver_mode = next();
+            if (solver_mode != "serial" && solver_mode != "greedy" && solver_mode != "tactic" &&
+                solver_mode != "ordering" && solver_mode != "combined") {
+                std::cerr << "unknown --solver " << solver_mode << "\n";
+                return 2;
+            }
+        }
+        else if (a == "--rotations")
+            rotations = true;
+        else if (a == "--threads")
+            threads = std::stoi(next());
         else if (a == "--decimation")
             decimation = next();
         else if (a == "--repeat")
@@ -453,6 +507,9 @@ int main(int argc, char** argv)
                 config.set_DecimationPrecision(SEQ_DECIMATION_PRECISION_UNDEFINED);
             if (max_refines > 0)
                 config.max_refines = max_refines;
+            config.allow_object_rotations = rotations;
+            if (threads > 0)
+                config.number_of_threads = threads;
             if (group_size > 0)
                 config.set_ObjectGroupSize(group_size);
             if (! timeout.empty())
@@ -471,6 +528,23 @@ int main(int argc, char** argv)
             for (const Result& r : results)
                 deterministic &= layout_key(r.plates) == layout_key(results.front().plates) && r.error == results.front().error;
             const Result& r = results.front();
+
+            // A rotated layout: check_ScheduledObjectsForSequentialConflict() of 3.0.0-beta1 does not rotate the
+            // polygons (see rotated_objects()). Thus the bench checks the polygons that it rotates itself, with the
+            // rotation option off, and writes the result of the libseqarrange check to "lib_check".
+            bool has_yaw = false;
+            for (const ScheduledPlate& p : r.plates)
+                for (const ScheduledObject& so : p.scheduled_objects)
+                    has_yaw |= so.yaw != 0.;
+            std::string lib_check;
+            const auto [check_objects, check_plates] = has_yaw ? rotated_objects(*objects, r.plates)
+                                                               : std::make_pair(*objects, r.plates);
+            SolverConfiguration check_config = config;
+            if (has_yaw) {
+                const auto lib_conflict = check_ScheduledObjectsForSequentialConflict(config, *printer, *objects, r.plates);
+                lib_check = lib_conflict ? "conflict " + std::to_string(lib_conflict->first) + " " + std::to_string(lib_conflict->second) : "ok";
+                check_config.allow_object_rotations = false;
+            }
 
             // Checks: no conflict, each object on a plate once, each object inside the bed.
             bool ok = r.error.empty();
@@ -493,7 +567,10 @@ int main(int argc, char** argv)
                         continue;
                     }
                     Extents e;
-                    e.add(it->second->pgns_at_height.front().second, so.x, so.y);
+                    Slic3r::Polygons footprint{it->second->pgns_at_height.front().second};
+                    if (so.yaw != 0.)
+                        Slic3r::Biz::Algorithms::Polygon::rotate(footprint, so.yaw);
+                    e.add(footprint.front(), so.x, so.y);
                     if (e.min_x < bed.min_x || e.min_y < bed.min_y || e.max_x > bed.max_x || e.max_y > bed.max_y) {
                         ok = false;
                         why = "object " + std::to_string(so.id) + " outside the bed";
@@ -509,23 +586,23 @@ int main(int argc, char** argv)
                         ok = false;
                         why = "object " + std::to_string(o.id) + " placed " + std::to_string(seen[o.id]) + " times";
                     }
-                if (auto conflict = check_ScheduledObjectsForSequentialConflict(config, *printer, *objects, r.plates)) {
+                if (auto conflict = check_ScheduledObjectsForSequentialConflict(check_config, *printer, check_objects, check_plates)) {
                     ok = false;
                     why = "conflict " + std::to_string(conflict->first) + " " + std::to_string(conflict->second);
                     // The same check with the exact polygons (no decimation) tells if the conflict is only in the
                     // decimated polygons.
-                    SolverConfiguration exact = config;
+                    SolverConfiguration exact = check_config;
                     exact.set_DecimationPrecision(SEQ_DECIMATION_PRECISION_UNDEFINED);
-                    const auto exact_conflict = check_ScheduledObjectsForSequentialConflict(exact, *printer, *objects, r.plates);
+                    const auto exact_conflict = check_ScheduledObjectsForSequentialConflict(exact, *printer, check_objects, check_plates);
                     why += exact_conflict ? ", also with exact polygons" : ", not with exact polygons";
                     // The same check with only the two objects of the conflict, in the same order and positions.
-                    for (const ScheduledPlate& p : r.plates) {
+                    for (const ScheduledPlate& p : check_plates) {
                         ScheduledPlate pair;
                         for (const ScheduledObject& so : p.scheduled_objects)
                             if (so.id == conflict->first || so.id == conflict->second)
                                 pair.scheduled_objects.push_back(so);
                         if (pair.scheduled_objects.size() == 2) {
-                            const bool pair_conflict = check_ScheduledObjectsForSequentialConflict(config, *printer, *objects, {pair}).has_value();
+                            const bool pair_conflict = check_ScheduledObjectsForSequentialConflict(check_config, *printer, check_objects, {pair}).has_value();
                             why += pair_conflict ? ", also as a pair alone" : ", not as a pair alone";
                         }
                     }
@@ -582,6 +659,8 @@ int main(int argc, char** argv)
                << ",\"checks\":" << r.stats.checks << ",\"sat\":" << r.stats.sat << ",\"unsat\":" << r.stats.unsat
                << ",\"unknown\":" << r.stats.unknown << ",\"rlimit\":\"" << rlimit << "\",\"decimation\":\"" << decimation << "\",\"max_refines\":" << config.max_refines
                << ",\"group_size\":" << config.object_group_size << ",\"order_tests\":" << order_tests << ",\"original\":\"" << original_check << "\"" << ",\"repeat\":" << repeat
+               << ",\"solver\":\"" << solver_mode << "\",\"rotations\":" << (rotations ? "true" : "false")
+               << ",\"threads\":" << config.number_of_threads << ",\"rotated\":" << (has_yaw ? "true" : "false") << ",\"lib_check\":\"" << lib_check << "\""
                << ",\"deterministic\":" << (deterministic ? "true" : "false") << ",\"layout\":\"" << layout_key(r.plates) << "\"}";
             std::cout << js.str() << std::endl;
         }

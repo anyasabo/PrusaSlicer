@@ -5,8 +5,8 @@
 | Branch | What | Rules |
 | --- | --- | --- |
 | `master` | Follows `prusa3d/PrusaSlicer` master | Never push to it |
-| `sequential-print` (and other topic branches) | One upstream pull request each, on `upstream/master` | No fork files (no `.github/fork`, no `version.inc` change). Do not force-push |
-| `anya/main` | The build that people use: `upstream/master` + a merge of each topic branch + the fork files | Merge, do not rebase. Only the fork files are commits of their own |
+| `sequential-print` (and other topic branches) | One upstream pull request each, on the upstream base of `anya/main` (now `version_3.0.0-beta1`) | No fork files (no `.github/fork`, no `version.inc` change). A rebase onto a new upstream base needs a force-push with `--force-with-lease`. The old head gets a tag `archive/<old base>/<branch>` first |
+| `anya/main` | The build that people use: the upstream base + a merge of each topic branch + the fork files | Merge, do not rebase. Commits of their own are the fork files, merge fixes and the `Fork:` commits that keep a topic branch working (see `git log --first-parent`) |
 
 To update `anya/main`: merge the new upstream base (or a new upstream release tag), then merge each topic branch
 again. A topic branch that upstream accepted is not merged again.

@@ -100,7 +100,7 @@ jobs:
             sudo tee /etc/apt/sources.list.d/llvm-23.list >/dev/null
           sudo apt-get update
           sudo apt-get install -y git build-essential autoconf cmake libtool libglu1-mesa-dev libgtk-3-dev \
-            libdbus-1-dev libwebkit2gtk-4.1-dev libhidapi-dev texinfo ccache ninja-build clang-23 lld-23 llvm-23
+            libdbus-1-dev libwebkit2gtk-4.1-dev libhidapi-dev texinfo libegl-dev libwayland-dev ccache ninja-build clang-23 lld-23 llvm-23
 
       - name: Cache keys
         id: keys
@@ -205,7 +205,7 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y git build-essential autoconf cmake libtool libglu1-mesa-dev \
-            libgtk-3-dev libdbus-1-dev libwebkit2gtk-4.1-dev libhidapi-dev texinfo ccache ninja-build gcc-16 g++-16 curl ca-certificates
+            libgtk-3-dev libdbus-1-dev libwebkit2gtk-4.1-dev libhidapi-dev texinfo libegl-dev libwayland-dev ccache ninja-build gcc-16 g++-16 curl ca-certificates
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - name: Checkout

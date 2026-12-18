@@ -13,6 +13,7 @@
 
 #include "libslic3r/Geometry.hpp"
 #include "libslic3r/ClipperUtils.hpp"
+#include "Slic3r/Biz/Algorithms/DouglasPeucker.hpp"
 
 #include "seq_preprocess.hpp"
 #include "libseqarrange/seq_interface.hpp"
@@ -375,7 +376,7 @@ void scaleDown_PolygonForSequentialSolver(coord_t                scale_factor,
     {
 	scale_down_polygon.points.insert(scale_down_polygon.points.begin() + i, Point(polygon.points[i].x() / scale_factor, polygon.points[i].y() / scale_factor));
     }
-    scale_down_polygon.make_counter_clockwise();    
+    Slic3r::Biz::Algorithms::Polygon::make_counter_clockwise(scale_down_polygon);    
 }
 
 
@@ -387,7 +388,7 @@ Slic3r::Polygon scaleDown_PolygonForSequentialSolver(coord_t scale_factor, const
     {
 	scale_down_polygon.points.insert(scale_down_polygon.points.begin() + i, Point(polygon.points[i].x() / scale_factor, polygon.points[i].y() / scale_factor));
     }
-    scale_down_polygon.make_counter_clockwise();
+    Slic3r::Biz::Algorithms::Polygon::make_counter_clockwise(scale_down_polygon);
 
     return scale_down_polygon;
 }
@@ -595,9 +596,9 @@ void decimate_PolygonForSequentialSolver(double                 DP_tolerance,
     {
 	decimated_polygon = polygon;
     }
-    decimated_polygon.make_counter_clockwise();
+    Slic3r::Biz::Algorithms::Polygon::make_counter_clockwise(decimated_polygon);
 
-    decimated_polygon.douglas_peucker(DP_tolerance);
+    Slic3r::Biz::Algorithms::DouglasPeucker::douglas_peucker(decimated_polygon, DP_tolerance);
 
     BoundingBox polygon_box = get_extents(polygon);
     
@@ -613,7 +614,7 @@ void decimate_PolygonForSequentialSolver(double                 DP_tolerance,
 	    bool contains = true;
 	    for (unsigned int i = 0; i < polygon.points.size(); ++i)
 	    {
-		if (!decimated_polygon.contains(polygon.points[i]))
+		if (!Slic3r::Biz::Algorithms::Polygon::contains(decimated_polygon, polygon.points[i]))
 		{
 		    contains = false;
 		    break;
@@ -634,7 +635,7 @@ void decimate_PolygonForSequentialSolver(double                 DP_tolerance,
 			bool trunc_contains = true;		    
 			for (unsigned int i = 0; i < prefinal_polygon.points.size(); ++i)
 			{
-			    if (!Slic3r::contains(truncated_polygon, prefinal_polygon.points[i], false))
+			    if (!Slic3r::Biz::Algorithms::Polygon::contains(truncated_polygon, prefinal_polygon.points[i], false))
 			    {
 				trunc_contains = false;
 				break;
@@ -676,7 +677,7 @@ void extend_PolygonConvexUnreachableZone(const SolverConfiguration          &SEQ
 {
     if (!polygon.points.empty())
     {
-	Slic3r::ClipperLib::Paths paths;
+	ClipperLib::Paths paths;
 	
 	for (unsigned int i = 0; i < extruder_polygons.size(); ++i)
 	{
@@ -709,7 +710,7 @@ void extend_PolygonConvexProtectionZone(const Slic3r::Polygon &polygon,
     }
     #endif
 
-    Slic3r::ClipperLib::Paths paths;    
+    ClipperLib::Paths paths;    
     ClipperLib::MinkowskiSum(polygon.points, protection_zone.points, paths, true);
 
     #ifdef DEBUG
@@ -751,7 +752,7 @@ void extend_WipeTowerProtectionZone(const Slic3r::Polygon &polygon,
     }
     #endif
 
-    Slic3r::ClipperLib::Paths paths;    
+    ClipperLib::Paths paths;    
     ClipperLib::MinkowskiSum(polygon.points, protection_zone.points, paths, true);
 
     #ifdef DEBUG
@@ -830,7 +831,7 @@ void prepare_ExtruderPolygons(const SolverConfiguration                  &solver
 	    else
 	    {
 		decimated_polygon = object_to_print.pgns_at_height[j].second;
-		decimated_polygon.make_counter_clockwise();
+		Slic3r::Biz::Algorithms::Polygon::make_counter_clockwise(decimated_polygon);
 	    }
 	    
 	    if (!check_PolygonSizeFitToPlate(solver_configuration, SEQ_SLICER_SCALE_FACTOR, decimated_polygon))
@@ -896,7 +897,7 @@ void prepare_EmptyExtruderPolygons(const SolverConfiguration                  &s
 	    else
 	    {
 		decimated_polygon = object_to_print.pgns_at_height[j].second;
-		decimated_polygon.make_counter_clockwise();
+		Slic3r::Biz::Algorithms::Polygon::make_counter_clockwise(decimated_polygon);
 	    }
 	    
 	    if (!check_PolygonSizeFitToPlate(solver_configuration, SEQ_SLICER_SCALE_FACTOR, decimated_polygon))
@@ -962,7 +963,7 @@ void prepare_ObjectPolygons(const SolverConfiguration                        &so
     {
 	scaleDown_PolygonForSequentialSolver(convex_level_polygons[0], object_polygon);
     }
-    object_polygon.make_counter_clockwise();    
+    Slic3r::Biz::Algorithms::Polygon::make_counter_clockwise(object_polygon);    
 }
 
 
@@ -1003,7 +1004,7 @@ void prepare_UnreachableZonePolygons(const SolverConfiguration                  
 	
 	    scaleDown_PolygonForSequentialSolver(scaled_unreachable_polygons[i][j],
 						 scale_down_polygon);
-	    scale_down_polygon.make_counter_clockwise();
+	    Slic3r::Biz::Algorithms::Polygon::make_counter_clockwise(scale_down_polygon);
 	    unreachable_polygons.push_back(scale_down_polygon);
 	}
     }    
@@ -1050,7 +1051,7 @@ void prepare_UnreachableZonePolygons(const SolverConfiguration                  
 	    
 	    scaleDown_PolygonForSequentialSolver(scaled_unreachable_polygons[i][j],
 						 scale_down_polygon);
-	    scale_down_polygon.make_counter_clockwise();	
+	    Slic3r::Biz::Algorithms::Polygon::make_counter_clockwise(scale_down_polygon);	
 	    unreachable_polygons.push_back(scale_down_polygon);
 	}
     }
@@ -1081,7 +1082,7 @@ double prepare_ObjectPolygonsWithOptimalRotation(const SolverConfiguration      
 	{
 	    Slic3r::Polygons polygons_rot;
 	    polygons_rot.push_back(convex_level_polygons[i]);
-	    polygons_rotate(polygons_rot, angle);
+	    Slic3r::Biz::Algorithms::Polygon::rotate(polygons_rot, angle);
 	    convex_level_polygons_rot.push_back(polygons_rot[0]);
 	}
 
@@ -1090,7 +1091,7 @@ double prepare_ObjectPolygonsWithOptimalRotation(const SolverConfiguration      
 	{
 	    Slic3r::Polygons polygons_rot;
 	    polygons_rot.push_back(box_level_polygons[i]);
-	    polygons_rotate(polygons_rot, angle);	    
+	    Slic3r::Biz::Algorithms::Polygon::rotate(polygons_rot, angle);	    
 	    box_level_polygons_rot.push_back(polygons_rot[0]);
 	}	
 
@@ -1126,7 +1127,7 @@ double prepare_ObjectPolygonsWithOptimalRotation(const SolverConfiguration      
 	scaleDown_PolygonForSequentialSolver(best_object_polygon, object_polygon);
     }
     unreachable_polygons = best_unreachable_polygons;
-    object_polygon.make_counter_clockwise();
+    Slic3r::Biz::Algorithms::Polygon::make_counter_clockwise(object_polygon);
 
     return best_angle;
 }
@@ -1146,7 +1147,7 @@ void prepare_ObjectPolygonsWithSpecificRotation(const SolverConfiguration       
     {
 	Slic3r::Polygons polygons_rot;
 	polygons_rot.push_back(convex_level_polygons[i]);
-	polygons_rotate(polygons_rot, yaw_angle);
+	Slic3r::Biz::Algorithms::Polygon::rotate(polygons_rot, yaw_angle);
 	convex_level_polygons_rot.push_back(polygons_rot[0]);
     }
     
@@ -1155,7 +1156,7 @@ void prepare_ObjectPolygonsWithSpecificRotation(const SolverConfiguration       
     {
 	Slic3r::Polygons polygons_rot;
 	polygons_rot.push_back(box_level_polygons[i]);
-	polygons_rotate(polygons_rot, yaw_angle);	    
+	Slic3r::Biz::Algorithms::Polygon::rotate(polygons_rot, yaw_angle);	    
 	box_level_polygons_rot.push_back(polygons_rot[0]);
     }	
 
@@ -1176,7 +1177,7 @@ void prepare_ObjectPolygonsWithSpecificRotation(const SolverConfiguration       
     {
 	scaleDown_PolygonForSequentialSolver(convex_level_polygons[0], object_polygon);
     }
-    object_polygon.make_counter_clockwise();
+    Slic3r::Biz::Algorithms::Polygon::make_counter_clockwise(object_polygon);
 }
 
 

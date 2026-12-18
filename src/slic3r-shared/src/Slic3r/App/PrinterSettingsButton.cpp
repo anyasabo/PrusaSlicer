@@ -3,7 +3,7 @@
 #include "Slic3r/App/Yoga/LayoutButton.hpp"
 #include "Slic3r/App/Yoga/Text.hpp"
 #include "Slic3r/App/Yoga/Icon.hpp"
-#include "Slic3r/Biz/I18N/I18N.hpp"
+#include "Slic3r/Biz/I18N.hpp"
 
 using namespace Slic3r::App::Yoga;
 
@@ -11,6 +11,7 @@ namespace Slic3r::App {
 
 PrinterSettingsButton::PrinterSettingsButton(const std::string& tooltip) : RectangleButton(tooltip)
 {
+    set_object_name("PrinterSettingsButton");
     set_flex_shrink(0);
     set_allow_overlap(true);
     set_content_justify_content(YGJustifyFlexStart);

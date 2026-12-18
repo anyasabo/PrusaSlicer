@@ -16,6 +16,8 @@
 
 using namespace Slic3r::App::Yoga;
 
+using Slic3r::Biz::UndoSnapshotType;
+using Slic3r::Biz::Algorithms::TriangleSelector;
 using Slic3r::Biz::Scene::ObjectSelection;
 using Slic3r::Biz::Scene::SelectionState;
 using Slic3r::Domain::ColorRGB;
@@ -59,8 +61,7 @@ MultiMaterialPaintingGizmo::MultiMaterialPaintingGizmo(
 
     m_project_interactor.project_settings_interactor().add_listener<IColorsChangedListener>(this);
     m_project_interactor.preset_interactor().add_listener<IPresetChangedListener>(this);
-    m_project_interactor.virtual_extruder_interactor()
-        .add_listener<IVirtualExtrudersChangedListener>(this);
+    m_project_interactor.extruder_interactor().add_listener<IVirtualExtrudersChangedListener>(this);
 
     m_dialog->callbacks().tool_type_changed = [this](const PaintOnGizmoBase::ToolType tool_type)
     { this->set_tool_type(tool_type); };
@@ -105,8 +106,9 @@ MultiMaterialPaintingGizmo::~MultiMaterialPaintingGizmo()
         this
     );
     m_project_interactor.preset_interactor().remove_listener<IPresetChangedListener>(this);
-    m_project_interactor.virtual_extruder_interactor()
-        .remove_listener<IVirtualExtrudersChangedListener>(this);
+    m_project_interactor.extruder_interactor().remove_listener<IVirtualExtrudersChangedListener>(
+        this
+    );
 }
 
 float MultiMaterialPaintingGizmo::get_cursor_edge_limit() const
@@ -134,9 +136,8 @@ bool MultiMaterialPaintingGizmo::enabled() const
         return false;
     }
 
-    const size_t slot_count = config_container->selected_preset().hw_config.material_slot_count();
-
-    return slot_count > 1 && config_container->print_technology() == PrinterTechnology::FFF;
+    return std::ranges::count(config_container->selected_preset().enabled_extruders, true) > 1
+        && config_container->print_technology() == PrinterTechnology::FFF;
 }
 
 void MultiMaterialPaintingGizmo::register_commands(Platform::CommandRegistry& registry)
@@ -185,7 +186,7 @@ void MultiMaterialPaintingGizmo::register_commands(Platform::CommandRegistry& re
                 "multi-material-painting-gizmo-select-primary-color-" + std::to_string(index),
                 [this, index]()
                 {
-                    if (index >= m_painting_colors.size()) {
+                    if (index >= m_painting_colors.size() || !m_painting_colors[index].enabled) {
                         return;
                     }
 
@@ -205,6 +206,11 @@ std::unique_ptr<GizmoWindow> MultiMaterialPaintingGizmo::release_ui_window()
     return m_dialog.release();
 }
 
+UndoSnapshotType MultiMaterialPaintingGizmo::get_undo_snapshot_type() const
+{
+    return UndoSnapshotType::MMPaintingStroke;
+}
+
 FacetsAnnotationKind MultiMaterialPaintingGizmo::get_facets_annotation_kind() const
 {
     return FacetsAnnotationKind::MultiMaterial;
@@ -218,14 +224,11 @@ const Domain::FacetsAnnotation& MultiMaterialPaintingGizmo::get_facets_annotatio
 }
 
 bool MultiMaterialPaintingGizmo::set_facets_annotation(
-    Domain::ModelVolume& model_volume,
-    const Biz::Algorithms::TriangleSelector& triangle_selector
+    ModelVolume& model_volume,
+    const TriangleSelector& triangle_selector
 ) const
 {
-    const bool result{model_volume.mm_segmentation_facets.set_data(triangle_selector.serialize())};
-
-    m_project_interactor.undo_provider().take_snapshot(Biz::UndoSnapshotType::MMPaintingStroke);
-    return result;
+    return model_volume.mm_segmentation_facets.set_data(triangle_selector.serialize());
 }
 
 Domain::TriangleSelector::TriangleStateType
@@ -326,6 +329,13 @@ PaintingPalette MultiMaterialPaintingGizmo::create_painting_colors() const
         palette.push_back({to_rgba(color_rgb), virtual_extruder.id});
     }
 
+    for (PaletteEntry& entry : palette) {
+        entry.enabled = m_project_interactor.extruder_interactor().is_extruder_enabled(
+            m_project_interactor.selected_project_id(),
+            config_container_id,
+            entry.state
+        );
+    }
     return palette;
 }
 
@@ -335,22 +345,28 @@ void MultiMaterialPaintingGizmo::update_painting_dialog_tools()
         return;
     }
 
-    const auto& selected{m_project_interactor.preset_interactor().selected_printer_preset()};
-    const std::size_t slot_count{selected.hw_config.material_slot_count()};
+    PaintingPalette palette{create_painting_colors()};
 
-    if (slot_count <= 1) {
+    std::vector<std::size_t> enabled;
+    for (std::size_t index{}; index < palette.size(); ++index) {
+        if (palette[index].enabled) {
+            enabled.push_back(index);
+        }
+    }
+    if (enabled.size() <= 1) {
         return;
     }
-
-    PaintingPalette palette{create_painting_colors()};
 
     const bool count_changed{m_painting_colors.size() != palette.size()};
 
     m_painting_colors = std::move(palette);
 
-    if (count_changed) {
-        m_first_brush_color_idx  = 0;
-        m_second_brush_color_idx = 1;
+    if (count_changed
+        || !m_painting_colors[m_first_brush_color_idx].enabled
+        || !m_painting_colors[m_second_brush_color_idx].enabled)
+    {
+        m_first_brush_color_idx  = enabled[0];
+        m_second_brush_color_idx = enabled[1];
     }
 
     m_dialog->set_painting_colors(m_painting_colors);
@@ -388,12 +404,18 @@ void MultiMaterialPaintingGizmo::
     this->update_painting_tools_and_geometry();
 }
 
+void MultiMaterialPaintingGizmo::
+    on_enabled_extruders_changed(SelectionId project_id, SelectionId config_container_id)
+{
+    this->update_painting_tools_and_geometry();
+}
+
 void MultiMaterialPaintingGizmo::update_painting_tools_and_geometry()
 {
     this->update_painting_dialog_tools();
 
     for (TriangleSelectorRenderWrapper& wrapper : m_triangle_selector_wrappers) {
-        wrapper.update_painted_geometry(m_device);
+        wrapper.update_painting_palette(m_device);
     }
 }
 

@@ -4,6 +4,7 @@
 
 #include <vector>
 #include <string>
+#include <string_view>
 #include <map>
 #include <set>
 
@@ -17,7 +18,28 @@ class PresetUpdaterProcessStatus;
 class AbstractPresetUpdaterRepository;
 typedef std::vector<const AbstractPresetUpdaterRepository*> SharedRepositoryVector;
 
+/**
+ * @brief Refuses a name that may not be used as one directory or file name.
+ *
+ * Every repository id, vendor id, version and local repository uuid passes through here before
+ * a path is built from it.
+ *
+ * @param reason what the path built from the name is used for, added to the exception text.
+ * @throws Slic3r::InvalidArgument if the name fails Utils::is_safe_path_component().
+ */
+void require_safe_path_component(std::string_view name, std::string_view reason);
+
+boost::filesystem::path local_repositories_root();
+boost::filesystem::path local_repository_dir(const std::string& uuid);
+boost::filesystem::path update_sync_root();
+boost::filesystem::path update_sync_repo_path(const std::string& repo_id);
+boost::filesystem::path update_sync_index_path(
+    const std::string& repo_id,
+    const std::string& vendor_id
+);
+boost::filesystem::path resources_repo_path(const std::string& repo_id);
 boost::filesystem::path local_presets_path();
+boost::filesystem::path local_repo_path(const std::string& repo_id);
 boost::filesystem::path local_vendor_path(
     const std::string& repo_id,
     const std::string& vendor_id,
@@ -27,6 +49,13 @@ boost::filesystem::path local_vendor_path(
 using FileOpResult = tl::expected<void, std::string>;
 
 FileOpResult safe_move(const boost::filesystem::path& source, const boost::filesystem::path& target);
+
+/**
+ * Whether a relative path taken from an archive entry stays inside the directory it is appended
+ * to, i.e. it is neither absolute nor rooted (e.g. "/a", "C:a", "\\a" on Windows) and contains
+ * no ".." component. Check the same fs::path object that is then appended to the destination.
+ */
+bool stays_inside_destination(const boost::filesystem::path& entry_path);
 
 bool copy_file_wrapper(
     const boost::filesystem::path& source,

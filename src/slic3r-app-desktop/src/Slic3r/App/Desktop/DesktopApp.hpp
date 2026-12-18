@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Slic3r/App/AccountServiceSwitcher.hpp"
 #include "Slic3r/App/Platform/WX/WXRenderCanvas.hpp"
 #include <memory>
 
@@ -14,6 +15,7 @@
 #include <Slic3r/Biz/ProjectInteractor.hpp>
 #include <Slic3r/Biz/Preset/IO/BundlePaths.hpp>
 #include <Slic3r/App/LoadingRenderModule.hpp>
+#include <Slic3r/App/Mcp/McpServerController.hpp>
 #include <Slic3r/App/Navigator.hpp>
 #include <Slic3r/App/PrusaLinkStorageListener.hpp>
 #include <Slic3r/App/Plater/ThumbnailImageGenerator.hpp>
@@ -21,6 +23,8 @@
 #include <Slic3r/App/ThumbnailStoreUpdater.hpp>
 #include <Slic3r/App/Undo/Store.hpp>
 #include "Slic3r/App/AppConfig.hpp"
+#include "Slic3r/App/AppConfigInteractor.hpp"
+#include "Slic3r/App/AppVersion/AppVersionNotifier.hpp"
 
 #include "SplashScreen.hpp"
 
@@ -29,6 +33,11 @@
 namespace Slic3r::App::Desktop {
 class MainFrame;
 class IMouse3DBackend;
+namespace Testing {
+class TestMode;
+class TestDialogs;
+class ModalHook;
+}
 
 class DesktopApp : public wxApp
 {
@@ -61,7 +70,7 @@ public:
 
 private:
     void init_translations();
-    void handle_previous_crash_recovery(AppConfig& app_config);
+    void handle_previous_crash_recovery(AppConfigInteractor& app_config);
 
     /**
      * @brief Loads the presets and brings up everything built on top of them.
@@ -75,6 +84,7 @@ private:
 
     std::unique_ptr<wxGLContext> m_gl_context; // do NOT change order of this attribute
     std::unique_ptr<Biz::ProjectInteractor> m_project_interactor;
+    std::unique_ptr<AccountServiceSwitcher> m_account_service_switcher;
 
     MainFrame* m_main_frame{nullptr};
     std::unique_ptr<LoadingRenderModule> m_loading_module;
@@ -84,6 +94,11 @@ private:
     InitParams m_init_params;
     std::unique_ptr<PrintHost::PrusaLinkStorageListener> m_prusalink_storage_listener;
     std::unique_ptr<IMouse3DBackend> m_mouse_3d_backend;
+    std::unique_ptr<Testing::TestMode> m_test_mode;
+    std::shared_ptr<Testing::TestDialogs> m_test_dialogs;
+    std::unique_ptr<Testing::ModalHook> m_modal_hook;
+    std::unique_ptr<Mcp::McpServerController> m_mcp_server_controller;
+    std::unique_ptr<AppVersionNotifier> m_app_version_notifier;
 
     std::shared_ptr<Plater::ThumbnailImageGenerator> m_thumbnail_image_generator;
     std::shared_ptr<App::ThumbnailStore> m_thumbnail_store;

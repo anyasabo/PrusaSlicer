@@ -49,6 +49,11 @@ public:
 
     void change_one_layer_lock();
 
+    /**
+     * @brief Tells whether the lock button keeps both thumbs on one layer.
+     */
+    bool is_one_layer_mode() const { return m_ctrl->is_combine_thumbs(); }
+
     Domain::CustomGCode::Info ticks_values() const;
     void set_ticks_values(const Domain::CustomGCode::Info& custom_gcode_per_print_z);
 
@@ -142,6 +147,7 @@ private:
     void draw_ruler(const ImRect& slideable_region);
     void render_active_ctrl_menu();
     void render_edit_menu();
+    void render_sequential_print_info();
     bool render_button(
         Render::Icon icon,
         Render::Icon icon_hovered,

@@ -7,12 +7,13 @@
 #include "Slic3r/Domain/TextConfiguration.hpp"
 #include "Slic3r/Biz/ProjectInteractor.hpp"
 #include "Slic3r/Biz/Emboss/TextShapeProvider.hpp"
+#include "Slic3r/Biz/Utils/LocalPath.hpp"
 
 #include <boost/nowide/convert.hpp>
 
 #include <Slic3r/Directories.hpp>
 #include <Slic3r/Domain/ModelObject.hpp> // add volume into object
-#include <Slic3r/Biz/I18N/I18N.hpp> // translations
+#include <Slic3r/Biz/I18N.hpp> // translations
 #include <Slic3r/Biz/Algorithms/TriangleMesh.hpp>
 #include <Slic3r/Biz/Emboss/Emboss.hpp> // also copy in libslic3r for SurfaceCut
 #include <Slic3r/Biz/Emboss/EmbossJob.hpp> // embossing jobs
@@ -318,10 +319,10 @@ TextGizmo::TextGizmo(
         const Domain::ModelVolume& volume         = (ref.volume_id != 0) ?
             *project.find_volume_by_id(ref.object_id, ref.volume_id) :
             *project.find_object_by_id(ref.object_id)->volumes.front();
-        Domain::Transform3d to_world              = instance.get_matrix() * volume.get_matrix();
+        Domain::Transform3d to_world              = instance.get_matrix() * volume.right_handed_matrix();
         const Domain::Transform3d& instance_tr    = instance.get_matrix();
         const Domain::Transform3d instance_tr_inv = instance_tr.inverse();
-        const Domain::Transform3d& volume_tr_inv  = volume.get_matrix().inverse();
+        const Domain::Transform3d& volume_tr_inv  = volume.right_handed_matrix().inverse();
 
         Domain::Vec3d world_position                         = to_world.translation();
         const Biz::Emboss::TextPresetManager::Preset& preset = m_preset_manager.get_preset();
@@ -834,6 +835,11 @@ void TextGizmo::update_from_selected_elements(
     // use one of the current font descriptor
     Domain::FontDescriptor& fd = preset.emboss_style.descriptor;
     auto descriptor            = m_font_manager.get_current_descriptor(fd);
+    // The font file path comes from the project file: do not open the font when its access may connect
+    // to a remote server (PD-31239).
+    if (descriptor.has_value() && descriptor->type == Domain::FontDescriptor::Type::file_path &&
+        !Biz::Utils::is_local_path(descriptor->path))
+        descriptor = tl::unexpected{Biz::Emboss::IFontManager::ConversionError::NotOkWxFont};
     if (!descriptor.has_value()) {
         // Inform user about using unavailable font
         switch (descriptor.error()) {

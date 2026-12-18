@@ -9,14 +9,15 @@
  */
 /*================================================================*/
 
+#include <future>
+
+#include "libslic3r/Print.hpp"
+
 #include "seq_defs.hpp"
 
 #include "seq_sequential.hpp"
 #include "seq_preprocess.hpp"
-#include <set>
-
 #include "libseqarrange/seq_interface.hpp"
-#include "Slic3r/Biz/Algorithms/BoundingBox.hpp"
 
 
 /*----------------------------------------------------------------*/
@@ -37,6 +38,9 @@ const int SEQ_BOUNDING_BOX_SIZE_OPTIMIZATION_STEP =  4;
 const int SEQ_MINIMUM_BOUNDING_BOX_SIZE           = 16;
 
 const int SEQ_MAX_REFINES                         =  2;
+    
+//const int SEQ_DEFAULT_NUMBER_OF_THREADS           =  1;
+const int SEQ_DEFAULT_NUMBER_OF_THREADS           = 20;
 
 
 /*----------------------------------------------------------------*/
@@ -82,14 +86,14 @@ bool PrinterGeometry::convert_Geometry2PlateBounds(Slic3r::BoundingBox &plate_bo
 {
     BoundingBox plate_box = get_extents(plate);
     
-    if (fabs(plate.area() - Slic3r::Biz::Algorithms::BoundingBox::to_polygon(plate_box).area()) > EPSILON)
+    if (fabs(plate.area() - plate_box.polygon().area()) > EPSILON)
     {
 	for (unsigned int i = 0; i < plate.points.size(); ++i)
 	{
 	    plate_bounding_polygon.points.insert(plate_bounding_polygon.points.begin() + i, Point(plate.points[i].x() / SEQ_SLICER_SCALE_FACTOR,
 												  plate.points[i].y() / SEQ_SLICER_SCALE_FACTOR));
 	}
-    Slic3r::Biz::Algorithms::Polygon::make_counter_clockwise(plate_bounding_polygon);
+	plate_bounding_polygon.make_counter_clockwise();    	
 	return false;
     }
     else
@@ -113,7 +117,9 @@ SolverConfiguration::SolverConfiguration()
     , temporal_spread(SEQ_SCHEDULING_TEMPORAL_SPREAD)
     , decimation_precision(SEQ_DECIMATION_PRECISION_LOW)
     , optimization_timeout(SEQ_Z3_SOLVER_TIMEOUT)
-    , optimization_rlimit("0")
+    , semi_sequential_wipe_tower(false)
+    , allow_object_rotations(false)      
+    , number_of_threads(SEQ_DEFAULT_NUMBER_OF_THREADS)
 {
 	/* nothing */
 }
@@ -128,7 +134,9 @@ SolverConfiguration::SolverConfiguration(const PrinterGeometry &printer_geometry
     , temporal_spread(SEQ_SCHEDULING_TEMPORAL_SPREAD)
     , decimation_precision(SEQ_DECIMATION_PRECISION_LOW)
     , optimization_timeout(SEQ_Z3_SOLVER_TIMEOUT)
-    , optimization_rlimit("0")
+    , semi_sequential_wipe_tower(false)
+    , allow_object_rotations(false)
+    , number_of_threads(SEQ_DEFAULT_NUMBER_OF_THREADS)      
 {
     setup(printer_geometry);
 }
@@ -199,17 +207,25 @@ bool check_ScheduledObjectsForSequentialPrintability(const SolverConfiguration  
 }
     
 
-/*
-  Prepares the object polygon and the unreachable zone polygons of each object, in solver units, as the check
-  uses them. flat_index_map maps an object id to its index in objects_to_print.
-*/
-static void prepare_CheckPolygons(const SolverConfiguration                  &solver_configuration,
-				  const PrinterGeometry                      &printer_geometry,
-				  const std::vector<ObjectToPrint>           &objects_to_print,
-				  std::vector<Slic3r::Polygon>               &polygons,
-				  std::vector<std::vector<Slic3r::Polygon> > &unreachable_polygons,
-				  std::map<int, int>                         &flat_index_map)
+std::optional<std::pair<int, int> > check_ScheduledObjectsForSequentialConflict(const SolverConfiguration         &solver_configuration,
+										const PrinterGeometry             &printer_geometry,
+										const std::vector<ObjectToPrint>  &objects_to_print,
+										const std::vector<ScheduledPlate> &scheduled_plates)
 {
+    std::vector<Slic3r::Polygon> polygons;
+    std::vector<std::vector<Slic3r::Polygon> > unreachable_polygons;
+
+    int wipe_tower_index = -1;
+    std::map<int, int> flat_index_map;
+    std::map<int, double> yaw_angles;
+
+    for (const auto& scheduled_plate: scheduled_plates)
+    {
+	for (const auto& scheduled_object: scheduled_plate.scheduled_objects)
+	{
+	    yaw_angles[scheduled_object.id] = scheduled_object.yaw;
+	}
+    }
     for (unsigned int i = 0; i < objects_to_print.size(); ++i)
     {
 	std::vector<Slic3r::Polygon> convex_level_polygons;	    
@@ -218,11 +234,14 @@ static void prepare_CheckPolygons(const SolverConfiguration                  &so
 	std::vector<std::vector<Slic3r::Polygon> > extruder_convex_level_polygons;	    
 	std::vector<std::vector<Slic3r::Polygon> > extruder_box_level_polygons;	
 	
-	std::vector<Slic3r::Polygon> scale_down_unreachable_polygons;		
-
-	flat_index_map[objects_to_print[i].id] = i;
-
+	std::vector<Slic3r::Polygon> scale_down_unreachable_polygons;
 	Polygon scale_down_object_polygon;
+
+	if (objects_to_print[i].id < 0)
+	{
+	    wipe_tower_index = i;
+	}
+	flat_index_map[objects_to_print[i].id] = i;	
 	    
 	prepare_ExtruderPolygons(solver_configuration,
 				 printer_geometry,
@@ -233,30 +252,45 @@ static void prepare_CheckPolygons(const SolverConfiguration                  &so
 				 extruder_box_level_polygons,
 				 false);
 
-	prepare_ObjectPolygons(solver_configuration,
-			       convex_level_polygons,
-			       box_level_polygons,
-			       extruder_convex_level_polygons,
-			       extruder_box_level_polygons,
-			       scale_down_object_polygon,
-			       scale_down_unreachable_polygons);
+	if (solver_configuration.allow_object_rotations && objects_to_print[i].id >= 0)
+	{
+	    double yaw;
+	    if ((yaw = yaw_angles[objects_to_print[i].id]) > 0.0)
+	    {
+		prepare_ObjectPolygonsWithSpecificRotation(solver_configuration,
+							   convex_level_polygons,
+							   box_level_polygons,
+							   extruder_convex_level_polygons,
+							   extruder_box_level_polygons,
+							   scale_down_object_polygon,
+							   scale_down_unreachable_polygons,
+							   yaw);
+	    }
+	    else
+	    {
+		prepare_ObjectPolygons(solver_configuration,
+				       convex_level_polygons,
+				       box_level_polygons,
+				       extruder_convex_level_polygons,
+				       extruder_box_level_polygons,
+				       scale_down_object_polygon,
+				       scale_down_unreachable_polygons);		
+	    }
+	}
+	else
+	{
+	    prepare_ObjectPolygons(solver_configuration,
+				   convex_level_polygons,
+				   box_level_polygons,
+				   extruder_convex_level_polygons,
+				   extruder_box_level_polygons,
+				   scale_down_object_polygon,
+				   scale_down_unreachable_polygons);
+	}
 	
 	unreachable_polygons.push_back(scale_down_unreachable_polygons);
 	polygons.push_back(scale_down_object_polygon);       
     }
-}
-
-
-std::optional<std::pair<int, int> > check_ScheduledObjectsForSequentialConflict(const SolverConfiguration         &solver_configuration,
-										const PrinterGeometry             &printer_geometry,
-										const std::vector<ObjectToPrint>  &objects_to_print,
-										const std::vector<ScheduledPlate> &scheduled_plates)
-{
-    std::vector<Slic3r::Polygon> polygons;
-    std::vector<std::vector<Slic3r::Polygon> > unreachable_polygons;
-    std::map<int, int> flat_index_map;
-
-    prepare_CheckPolygons(solver_configuration, printer_geometry, objects_to_print, polygons, unreachable_polygons, flat_index_map);
     
     for (const auto& scheduled_plate: scheduled_plates)
     {
@@ -272,7 +306,6 @@ std::optional<std::pair<int, int> > check_ScheduledObjectsForSequentialConflict(
 	for (const auto& scheduled_object: scheduled_plate.scheduled_objects)
 	{   
 	    const auto& flat_index = flat_index_map.find(scheduled_object.id)->second;
-
 	    assert(!objects_to_print[flat_index].pgns_at_height.empty());
 
 	    /*
@@ -291,9 +324,16 @@ std::optional<std::pair<int, int> > check_ScheduledObjectsForSequentialConflict(
 	    }
 	    */
 
-	    plate_polygons.push_back(polygons[flat_index]);
-	    plate_unreachable_polygons.push_back(unreachable_polygons[flat_index]);
-
+	    if (scheduled_object.id < 0)
+	    {
+		plate_polygons.push_back(polygons[wipe_tower_index]);
+		plate_unreachable_polygons.push_back(unreachable_polygons[wipe_tower_index]);		
+	    }
+	    else
+	    {
+		plate_polygons.push_back(polygons[flat_index]);
+		plate_unreachable_polygons.push_back(unreachable_polygons[flat_index]);
+	    }
 	    dec_values_X.push_back(scaleDown_CoordinateForSequentialSolver(scheduled_object.x));
 	    dec_values_Y.push_back(scaleDown_CoordinateForSequentialSolver(scheduled_object.y));
 
@@ -306,15 +346,30 @@ std::optional<std::pair<int, int> > check_ScheduledObjectsForSequentialConflict(
 	    printf("Point check ...\n");
 	}
 	#endif       
-	
-	if (auto conflict = check_PointsOutsidePolygons(dec_values_X,
-							dec_values_Y,
-							dec_values_T,
-							plate_polygons,
-							plate_unreachable_polygons))
+
+	if (solver_configuration.semi_sequential_wipe_tower)
 	{
-	    return std::pair<int, int>(scheduled_plate.scheduled_objects[conflict.value().first].id, scheduled_plate.scheduled_objects[conflict.value().second].id);
+	    if (auto conflict = check_SemisequentialPointsOutsidePolygons(dec_values_X,
+									  dec_values_Y,
+									  dec_values_T,
+									  plate_polygons,
+									  plate_unreachable_polygons))
+	    {
+		return std::pair<int, int>(scheduled_plate.scheduled_objects[conflict.value().first].id, scheduled_plate.scheduled_objects[conflict.value().second].id);
+	    }		    
 	}
+	else
+	{
+	    if (auto conflict = check_SequentialPointsOutsidePolygons(dec_values_X,
+								      dec_values_Y,
+								      dec_values_T,
+								      plate_polygons,
+								      plate_unreachable_polygons))
+	    {
+		return std::pair<int, int>(scheduled_plate.scheduled_objects[conflict.value().first].id, scheduled_plate.scheduled_objects[conflict.value().second].id);
+	    }
+	}
+
 	#ifdef DEBUG
 	{
 	    printf("Point check ... finished\n");
@@ -327,13 +382,27 @@ std::optional<std::pair<int, int> > check_ScheduledObjectsForSequentialConflict(
 	}
 	#endif
 
-	if (auto conflict = check_PolygonLineIntersections(dec_values_X,
-							    dec_values_Y,
-							    dec_values_T,
-							    plate_polygons,
-							    plate_unreachable_polygons))
+	if (solver_configuration.semi_sequential_wipe_tower)
 	{
-	    return std::pair<int, int>(scheduled_plate.scheduled_objects[conflict.value().first].id, scheduled_plate.scheduled_objects[conflict.value().second].id);
+	    if (auto conflict = check_SemisequentialPolygonLineIntersections(dec_values_X,
+									     dec_values_Y,
+									     dec_values_T,
+									     plate_polygons,
+									     plate_unreachable_polygons))
+	    {
+		return std::pair<int, int>(scheduled_plate.scheduled_objects[conflict.value().first].id, scheduled_plate.scheduled_objects[conflict.value().second].id);
+	    }
+	}
+	else
+	{
+	    if (auto conflict = check_SequentialPolygonLineIntersections(dec_values_X,
+									 dec_values_Y,
+									 dec_values_T,
+									 plate_polygons,
+									 plate_unreachable_polygons))
+	    {
+		return std::pair<int, int>(scheduled_plate.scheduled_objects[conflict.value().first].id, scheduled_plate.scheduled_objects[conflict.value().second].id);
+	    }	    
 	}
 	#ifdef DEBUG
 	{
@@ -351,202 +420,8 @@ std::optional<std::pair<int, int> > check_ScheduledObjectsForSequentialConflict(
 }
 
 
-std::optional<std::vector<int> > find_ObjectOrderForSequentialPrint(const SolverConfiguration        &solver_configuration,
-								    const PrinterGeometry            &printer_geometry,
-								    const std::vector<ObjectToPrint> &objects_to_print,
-								    const ScheduledPlate             &scheduled_plate,
-								    std::pair<int, int>              *blocking_pair,
-								    const std::vector<int>           &groups)
-{
-    std::vector<Slic3r::Polygon> polygons;
-    std::vector<std::vector<Slic3r::Polygon> > unreachable_polygons;
-    std::map<int, int> flat_index_map;
-
-    prepare_CheckPolygons(solver_configuration, printer_geometry, objects_to_print, polygons, unreachable_polygons, flat_index_map);
-
-    const std::vector<ScheduledObject> &objects = scheduled_plate.scheduled_objects;
-    const int n = int(objects.size());
-
-    // conflict(a, b): the extruder hits a when b is printed after a. A conflict is a relation between two
-    // objects and their order, so the check of two objects at a time is the same as the check of the plate.
-    // The same times as check_ScheduledObjectsForSequentialConflict() gives the first two objects of a plate.
-    const int time_step = 2 * solver_configuration.temporal_spread * solver_configuration.object_group_size;
-    const Rational first_time(SEQ_GROUND_PRESENCE_TIME + time_step);
-    const Rational second_time(SEQ_GROUND_PRESENCE_TIME + 2 * time_step);
-    auto conflict = [&](int a, int b) -> bool
-    {
-	const int fa = flat_index_map.at(objects[a].id);
-	const int fb = flat_index_map.at(objects[b].id);
-	const std::vector<Rational> X{scaleDown_CoordinateForSequentialSolver(objects[a].x), scaleDown_CoordinateForSequentialSolver(objects[b].x)};
-	const std::vector<Rational> Y{scaleDown_CoordinateForSequentialSolver(objects[a].y), scaleDown_CoordinateForSequentialSolver(objects[b].y)};
-	const std::vector<Rational> T{first_time, second_time};
-	const std::vector<Slic3r::Polygon> P{polygons[fa], polygons[fb]};
-	const std::vector<std::vector<Slic3r::Polygon> > U{unreachable_polygons[fa], unreachable_polygons[fb]};
-	return check_PointsOutsidePolygons(X, Y, T, P, U).has_value() || check_PolygonLineIntersections(X, Y, T, P, U).has_value();
-    };
-
-    // The units of the sort: the groups, in the order of their first object. Each group keeps the given
-    // order of its objects (for example the instances of one model object, which print one after the other).
-    std::vector<int> group_of(n);
-    std::vector<std::vector<int> > members;
-    {
-	std::map<int, int> unit_of_group;
-	for (int i = 0; i < n; ++i)
-	{
-	    const int g = groups.empty() ? i : groups[i];
-	    auto [it, inserted] = unit_of_group.emplace(g, int(members.size()));
-	    if (inserted)
-	    {
-		members.emplace_back();
-	    }
-	    group_of[i] = it->second;
-	    members[it->second].push_back(i);
-	}
-    }
-    const int m = int(members.size());
-
-    // Inside a group the order is fixed: it must work as it is.
-    for (const std::vector<int> &group : members)
-    {
-	for (size_t i = 0; i < group.size(); ++i)
-	{
-	    for (size_t j = i + 1; j < group.size(); ++j)
-	    {
-		if (conflict(group[i], group[j]))
-		{
-		    if (blocking_pair != nullptr)
-		    {
-			*blocking_pair = std::make_pair(objects[group[i]].id, objects[group[j]].id);
-		    }
-		    return std::nullopt;
-		}
-	    }
-	}
-    }
-
-    // Between two groups G and H: G before H fails if any object of G is hit by any object of H.
-    // before[h] holds the groups that must print before group h.
-    std::vector<std::vector<int> > before(m);
-    std::vector<int> pending(m, 0);
-    for (int g = 0; g < m; ++g)
-    {
-	for (int h = g + 1; h < m; ++h)
-	{
-	    std::pair<int, int> g_then_h_hit{-1, -1}, h_then_g_hit{-1, -1};
-	    for (int a : members[g])
-	    {
-		for (int b : members[h])
-		{
-		    if (g_then_h_hit.first < 0 && conflict(a, b))
-		    {
-			g_then_h_hit = std::make_pair(a, b);
-		    }
-		    if (h_then_g_hit.first < 0 && conflict(b, a))
-		    {
-			h_then_g_hit = std::make_pair(b, a);
-		    }
-		}
-	    }
-	    const bool g_then_h = g_then_h_hit.first >= 0;
-	    const bool h_then_g = h_then_g_hit.first >= 0;
-	    if (g_then_h && h_then_g)
-	    {
-		if (blocking_pair != nullptr)
-		{
-		    *blocking_pair = std::make_pair(objects[g_then_h_hit.first].id, objects[g_then_h_hit.second].id);
-		}
-		return std::nullopt;
-	    }
-	    if (g_then_h)
-	    {
-		before[g].push_back(h);  // h must print before g
-		++pending[g];
-	    }
-	    else if (h_then_g)
-	    {
-		before[h].push_back(g);  // g must print before h
-		++pending[h];
-	    }
-	}
-    }
-
-    // Topological order. Of the groups that are free, take the one that is first in the given order.
-    std::vector<std::vector<int> > after(m);
-    for (int h = 0; h < m; ++h)
-    {
-	for (int g : before[h])
-	{
-	    after[g].push_back(h);
-	}
-    }
-    std::set<int> free_groups;
-    for (int g = 0; g < m; ++g)
-    {
-	if (pending[g] == 0)
-	{
-	    free_groups.insert(g);
-	}
-    }
-    std::vector<int> order;
-    int placed = 0;
-    while (!free_groups.empty())
-    {
-	const int g = *free_groups.begin();
-	free_groups.erase(free_groups.begin());
-	++placed;
-	for (int i : members[g])
-	{
-	    order.push_back(objects[i].id);
-	}
-	for (int h : after[g])
-	{
-	    if (--pending[h] == 0)
-	    {
-		free_groups.insert(h);
-	    }
-	}
-    }
-    if (placed != m)
-    {
-	// A cycle of three or more groups. Walk back from a waiting group along the waiting groups that must
-	// print before it, until a group repeats: that group is on a cycle. Report the first objects of two
-	// groups of the cycle.
-	if (blocking_pair != nullptr)
-	{
-	    int g = 0;
-	    while (pending[g] == 0)
-	    {
-		++g;
-	    }
-	    std::vector<bool> seen(m, false);
-	    while (!seen[g])
-	    {
-		seen[g] = true;
-		for (int f : before[g])
-		{
-		    if (pending[f] > 0)
-		    {
-			g = f;
-			break;
-		    }
-		}
-	    }
-	    for (int f : before[g])
-	    {
-		if (pending[f] > 0)
-		{
-		    *blocking_pair = std::make_pair(objects[members[f].front()].id, objects[members[g].front()].id);
-		    break;
-		}
-	    }
-	}
-	return std::nullopt;
-    }
-    return order;
-}
-
-
 /*----------------------------------------------------------------*/
+
 
 std::vector<ScheduledPlate> schedule_ObjectsForSequentialPrint(const SolverConfiguration        &solver_configuration,
 							       const PrinterGeometry            &printer_geometry,
@@ -577,11 +452,62 @@ bool is_scheduled(int i, const std::vector<int> &decided_polygons)
 }
 
 
-void schedule_ObjectsForSequentialPrint(const SolverConfiguration        &solver_configuration,
-					const PrinterGeometry            &printer_geometry,
-					const std::vector<ObjectToPrint> &objects_to_print,
-					std::vector<ScheduledPlate>      &scheduled_plates,
-					std::function<void(int)>          progress_callback)
+Slic3r::Polygon make_PolygonFromWipeTower(const WipeTowerData &wipe_tower_data)
+{
+    coord_t width = scaled(wipe_tower_data.width);
+    coord_t depth = scaled(wipe_tower_data.depth);
+
+    coord_t max_depth = 0;
+    
+    for (const auto& z_and_depth_pair: wipe_tower_data.z_and_depth_pairs)
+    {
+	coord_t d = scaled(z_and_depth_pair.second);
+	
+        #ifdef DEBUG
+	{
+	    printf("Wipe tower depth: %d\n", d);
+	}	
+	#endif
+	
+	if (max_depth < d)
+	{
+	    max_depth = d;
+	}
+    }
+    if (depth > max_depth)
+    {
+	max_depth = depth;
+    }
+
+    Polygon wipe_tower_polygon = { { 0, 0 },
+				   { width + SEQ_WIPE_TOWER_PROTECTION_ZONE, 0 },
+				   { width + SEQ_WIPE_TOWER_PROTECTION_ZONE, max_depth + SEQ_WIPE_TOWER_PROTECTION_ZONE },
+				   { 0, max_depth + SEQ_WIPE_TOWER_PROTECTION_ZONE } };
+
+    return wipe_tower_polygon;
+}
+
+
+ObjectToPrint convert_WipeTower2ObjectToPrint(const WipeTowerData &wipe_tower_data)
+{
+    ObjectToPrint wipe_tower_object;
+
+    wipe_tower_object.id = -1;
+    wipe_tower_object.total_height = scaled(wipe_tower_data.height);
+
+    Slic3r::Polygon wipe_tower_polygon = make_PolygonFromWipeTower(wipe_tower_data);
+    wipe_tower_object.pgns_at_height.push_back({0, wipe_tower_polygon});
+
+    return wipe_tower_object;
+}
+
+
+std::vector<ScheduledPlate> schedule_ObjectsForSequentialPrint_viaTactic(const SolverConfiguration        &solver_configuration,
+									 const PrinterGeometry            &printer_geometry,
+									 const std::vector<ObjectToPrint> &objects_to_print,
+									 BoxOptimizationTactic             box_optimization_Tactic,
+									 PolygonOptimizationTactic         polygon_optimization_Tactic,
+									 std::function<void(int)>          progress_callback)
 {
     #ifdef PROFILE
     clock_t start, finish;
@@ -594,7 +520,10 @@ void schedule_ObjectsForSequentialPrint(const SolverConfiguration        &solver
     }
     #endif
 
-    std::map<int, int> original_index_map;
+    std::vector<ScheduledPlate> scheduled_plates;    
+
+    std::map<int, int> original_id_map;
+    std::map<int, double> yaw_angles;
     std::vector<SolvableObject> solvable_objects;
 
     #ifdef DEBUG
@@ -602,9 +531,15 @@ void schedule_ObjectsForSequentialPrint(const SolverConfiguration        &solver
 	printf("  Preparing objects ...\n");
     }
     #endif
+
+    int wipe_tower_index = -1;
     
     for (unsigned int i = 0; i < objects_to_print.size(); ++i)
     {
+	if (objects_to_print[i].id < 0)
+	{
+	    wipe_tower_index = i;
+	}
 	std::vector<Slic3r::Polygon> convex_level_polygons;	    
 	std::vector<Slic3r::Polygon> box_level_polygons;
 
@@ -612,8 +547,8 @@ void schedule_ObjectsForSequentialPrint(const SolverConfiguration        &solver
 	std::vector<std::vector<Slic3r::Polygon> > extruder_box_level_polygons;	
 
 	SolvableObject solvable_object;
-	original_index_map[i] = objects_to_print[i].id;
-	    
+	original_id_map[i] = objects_to_print[i].id;
+
 	prepare_ExtruderPolygons(solver_configuration,
 				 printer_geometry,
 				 objects_to_print[i],
@@ -623,19 +558,59 @@ void schedule_ObjectsForSequentialPrint(const SolverConfiguration        &solver
 				 extruder_box_level_polygons,
 				 true);
 
-	prepare_ObjectPolygons(solver_configuration,
-			       convex_level_polygons,
-			       box_level_polygons,
-			       extruder_convex_level_polygons,
-			       extruder_box_level_polygons,
-			       solvable_object.polygon,
-			       solvable_object.unreachable_polygons);
+	if (solver_configuration.allow_object_rotations && objects_to_print[i].id >= 0)
+	{
+	    double yaw = prepare_ObjectPolygonsWithOptimalRotation(solver_configuration,
+								   convex_level_polygons,
+								   box_level_polygons,
+								   extruder_convex_level_polygons,
+								   extruder_box_level_polygons,
+								   solvable_object.polygon,
+								   solvable_object.unreachable_polygons);
+	    if (yaw > 0.0)
+	    {
+		yaw_angles[objects_to_print[i].id] = yaw;
+	    }
+	    else
+	    {
+		prepare_ObjectPolygons(solver_configuration,
+				       convex_level_polygons,
+				       box_level_polygons,
+				       extruder_convex_level_polygons,
+				       extruder_box_level_polygons,
+				       solvable_object.polygon,
+				       solvable_object.unreachable_polygons);		
+		yaw_angles[objects_to_print[i].id] = 0.0;		
+	    }
+	}
+	else
+	{
+	    prepare_ObjectPolygons(solver_configuration,
+				   convex_level_polygons,
+				   box_level_polygons,
+				   extruder_convex_level_polygons,
+				   extruder_box_level_polygons,
+				   solvable_object.polygon,
+				   solvable_object.unreachable_polygons);
+	    yaw_angles[objects_to_print[i].id] = 0.0;
+	}
 
 	solvable_object.id = objects_to_print[i].id;
 	solvable_object.lepox_to_next = objects_to_print[i].glued_to_next;
 
     	solvable_objects.push_back(solvable_object);
     }
+    
+    /* only for testing, making fake wipe tower, first object declared to be a wipe tower */
+    /*
+    if (solver_configuration.semi_sequential_wipe_tower)
+    {
+	solvable_objects[0].id = -1;
+	solvable_objects[0].lepox_to_next = false;	
+	original_id_map[0] = -1;
+	wipe_tower_index = 0;
+    }
+    */
 
     std::vector<int> remaining_polygons;
     std::vector<int> decided_polygons;
@@ -670,17 +645,19 @@ void schedule_ObjectsForSequentialPrint(const SolverConfiguration        &solver
 	
 	bool optimized;
 
-	optimized = optimize_SubglobalConsequentialPolygonNonoverlappingBinaryCentered(solver_configuration,
-										       poly_positions_X,
-										       poly_positions_Y,
-										       times_T,
-										       solvable_objects,
-										       trans_bed_lepox,
-										       decided_polygons,
-										       remaining_polygons,
-										       progress_object_phases_done,
-										       progress_object_phases_total,
-										       progress_callback);
+	optimized = optimize_SubglobalConsequentialPolygonNonoverlappingViaTactic(solver_configuration,
+										  poly_positions_X,
+										  poly_positions_Y,
+										  times_T,
+										  solvable_objects,
+										  trans_bed_lepox,
+										  decided_polygons,
+										  remaining_polygons,
+										  progress_object_phases_done,
+										  progress_object_phases_total,
+										  box_optimization_Tactic,
+										  polygon_optimization_Tactic,
+										  progress_callback);
 	
 	#ifdef DEBUG
 	{
@@ -689,14 +666,19 @@ void schedule_ObjectsForSequentialPrint(const SolverConfiguration        &solver
 	#endif
 	
 	if (optimized)
-	{	
+	{
+	    if (wipe_tower_index >= 0 && decided_polygons.size() <= 1)
+	    {
+		throw std::runtime_error("COMPLETE SCHEDULING FAILURE (WIPE TOWER SCHEDULED ONLY)");		
+	    }
+	    
 	    #ifdef DEBUG
 	    {	    
 		printf("Polygon positions:\n");
 		for (unsigned int i = 0; i < decided_polygons.size(); ++i)
 		{
 		    printf("  [ID:%d,RID:%d] x:%.3f, y:%.3f (t:%.3f)\n",
-			   original_index_map[decided_polygons[i]],
+			   original_id_map[decided_polygons[i]],
 			   decided_polygons[i],
 			   poly_positions_X[decided_polygons[i]].as_double(),
 			   poly_positions_Y[decided_polygons[i]].as_double(),
@@ -705,7 +687,7 @@ void schedule_ObjectsForSequentialPrint(const SolverConfiguration        &solver
 		printf("Remaining polygons: %ld\n", remaining_polygons.size());
 		for (unsigned int i = 0; i < remaining_polygons.size(); ++i)
 		{
-		    printf("  ID:%d\n", original_index_map[remaining_polygons[i]]);
+		    printf("  ID:%d\n", original_id_map[remaining_polygons[i]]);
 		}
 	    }
 	    #endif
@@ -713,7 +695,7 @@ void schedule_ObjectsForSequentialPrint(const SolverConfiguration        &solver
 	    bool split = false;
 	    for (unsigned int i = 0; i < decided_polygons.size(); ++i)
 	    {
-		if (solvable_objects[decided_polygons[i]].lepox_to_next && !is_scheduled(decided_polygons[i] + 1, decided_polygons))
+		if (solvable_objects[i].lepox_to_next && !is_scheduled(i + 1, decided_polygons))
 		{
 		    split = true;
 		    break;
@@ -732,12 +714,11 @@ void schedule_ObjectsForSequentialPrint(const SolverConfiguration        &solver
 	    {
 		trans_bed_lepox = false;
 	    }
-	    std::multimap<double, int> scheduled_polygons; // two objects can have the same time
+	    std::map<double, int> scheduled_polygons;
 	    for (unsigned int i = 0; i < decided_polygons.size(); ++i)
 	    {		
 		scheduled_polygons.insert(std::pair<double, int>(times_T[decided_polygons[i]].as_double(), decided_polygons[i]));
 	    }
-
 	    for (const auto& scheduled_polygon: scheduled_polygons)
 	    {
 		coord_t X, Y;
@@ -746,9 +727,23 @@ void schedule_ObjectsForSequentialPrint(const SolverConfiguration        &solver
 					  poly_positions_Y[scheduled_polygon.second],
 					  X,
 					  Y);
-		const auto& original_index = original_index_map.find(scheduled_polygon.second);
-
-		scheduled_plate.scheduled_objects.push_back(ScheduledObject(original_index->second, X, Y));
+		
+		const auto& original_index = original_id_map.find(scheduled_polygon.second);
+		scheduled_plate.scheduled_objects.push_back(ScheduledObject(original_index->second, X, Y, yaw_angles[original_index->second]));
+		/* workaround concerning fake wipe tower, only for testing */
+		/*
+		if (original_index->second >= 0)
+		{
+		    scheduled_plate.scheduled_objects.push_back(ScheduledObject(original_index->second, X, Y));
+		}
+		else
+		{
+		    if (remaining_polygons.empty())
+		    {
+			scheduled_plate.scheduled_objects.push_back(ScheduledObject(objects_to_print[0].id, X, Y));
+		    }
+		}
+		*/
 	    }
 	}
 	else
@@ -774,21 +769,24 @@ void schedule_ObjectsForSequentialPrint(const SolverConfiguration        &solver
 	#endif
 
 	std::vector<SolvableObject> next_solvable_objects;
+	std::map<int, int> next_original_id_map;
 
-	for (unsigned int i = 0; i < remaining_polygons.size(); ++i)
+	if (!remaining_polygons.empty())
 	{
-	    next_solvable_objects.push_back(solvable_objects[remaining_polygons[i]]);	    	    
-	}	
-	solvable_objects = next_solvable_objects;
-
-	std::map<int, int> next_original_index_map;
-
-	for (unsigned int index = 0; index < solvable_objects.size(); ++index)
-	{
-	    next_original_index_map[index] = original_index_map[remaining_polygons[index]];
+	    for (unsigned int i = 0; i < remaining_polygons.size(); ++i)
+	    {
+		next_solvable_objects.push_back(solvable_objects[remaining_polygons[i]]);
+		next_original_id_map[i] = original_id_map[remaining_polygons[i]];	    
+	    }
+	    if (wipe_tower_index >= 0)
+	    {
+		next_solvable_objects.push_back(solvable_objects[wipe_tower_index]); /* wipe tower goes to next plate again */
+		wipe_tower_index = next_solvable_objects.size() - 1;		
+		next_original_id_map[wipe_tower_index] = -1; /* id of wipe tower */
+	    }
+	    solvable_objects = next_solvable_objects;
+	    original_id_map = next_original_id_map;
 	}
-	original_index_map = next_original_index_map;
-
 	scheduled_plates.push_back(scheduled_plate);
     }
     while (!remaining_polygons.empty());
@@ -811,7 +809,661 @@ void schedule_ObjectsForSequentialPrint(const SolverConfiguration        &solver
     {
 	printf("Total CPU time: %.3f\n", (finish - start) / (double)CLOCKS_PER_SEC);
     }
-    #endif   
+    #endif
+
+    return scheduled_plates;
+}
+
+
+void schedule_ObjectsForSequentialPrint(const SolverConfiguration        &solver_configuration,
+					const PrinterGeometry            &printer_geometry,
+					const std::vector<ObjectToPrint> &objects_to_print,
+					std::vector<ScheduledPlate>      &scheduled_plates,
+					std::function<void(int)>          progress_callback)
+{
+    scheduled_plates = schedule_ObjectsForSequentialPrint_viaTactic(solver_configuration,
+								    printer_geometry,
+								    objects_to_print,
+								    optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticCentered,
+								    optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticCentered,
+								    progress_callback);
+}
+
+
+int find_BestSequentialSchedule(const std::vector<std::vector<ScheduledPlate> > &portfolio_of_scheduled_plates)
+{
+    int best_schedule = 0;
+    
+    for (unsigned int i = 1; i < portfolio_of_scheduled_plates.size(); ++i)
+    {
+	if (portfolio_of_scheduled_plates[best_schedule].size() > portfolio_of_scheduled_plates[i].size())
+	{
+	    best_schedule = i;
+	}
+	else
+	{
+	    if (portfolio_of_scheduled_plates[best_schedule].size() == portfolio_of_scheduled_plates[i].size())
+	    {
+		if (portfolio_of_scheduled_plates[best_schedule].back().scheduled_objects.size() > portfolio_of_scheduled_plates[i].back().scheduled_objects.size())
+		{
+		    best_schedule = i;		
+		}
+	    }
+	    
+	}
+    }
+    return best_schedule;
+}
+
+
+std::vector<ScheduledPlate> schedule_ObjectsForSequentialPrint_viaOrderingPortfolio_(const SolverConfiguration        &solver_configuration,
+										     const PrinterGeometry            &printer_geometry,
+										     const std::vector<ObjectToPrint> &objects_to_print,
+										     std::function<void(int)>          progress_callback)
+{
+    const int PORTFOLIO_SIZE = 4;
+    
+    std::vector<std::vector<ScheduledPlate> > portfolio_of_scheduled_plates;
+    std::vector<std::future<std::vector<ScheduledPlate> > > portfolio_of_futures;
+
+    portfolio_of_futures.resize(PORTFOLIO_SIZE);    
+    portfolio_of_scheduled_plates.resize(PORTFOLIO_SIZE);
+
+    std::vector<std::vector<ObjectToPrint> > portfolio_objects_to_print;
+    portfolio_objects_to_print.resize(PORTFOLIO_SIZE);
+
+    portfolio_objects_to_print[0] = objects_to_print;
+    
+    portfolio_objects_to_print[1] = objects_to_print;
+    std::sort(portfolio_objects_to_print[1].begin(), portfolio_objects_to_print[1].end(),
+	      [](const ObjectToPrint &object_A, const ObjectToPrint &object_B) { return object_A.total_height < object_B.total_height; } );
+    
+    portfolio_objects_to_print[2] = objects_to_print;
+    std::sort(portfolio_objects_to_print[2].begin(), portfolio_objects_to_print[2].end(),
+	      [](const ObjectToPrint &object_A, const ObjectToPrint &object_B) { return object_A.total_height > object_B.total_height; } );
+    
+    portfolio_objects_to_print[3] = objects_to_print;
+    std::random_shuffle(portfolio_objects_to_print[3].begin(), portfolio_objects_to_print[3].end());
+
+    auto portfolio_progress_callback = [&](int progress)
+    {
+	static int best_progress = -1;
+    
+	std::mutex progress_mutex;
+	std::lock_guard<std::mutex> progress_guard(progress_mutex);
+	
+	if (progress < 0)
+	{
+	    best_progress = 0;
+	}
+	else
+	{
+	    if (progress > best_progress && progress < SEQ_PROGRESS_RANGE)
+	    {
+		best_progress = progress;
+	    }
+	}
+	progress_callback(best_progress);		
+    };
+    portfolio_progress_callback(-1);
+
+    for (unsigned int i = 0 ; i < PORTFOLIO_SIZE; ++i)
+    {
+	portfolio_of_futures[i] = std::async(schedule_ObjectsForSequentialPrint_viaTactic,
+					     solver_configuration,
+					     printer_geometry,
+					     portfolio_objects_to_print[i],
+					     optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticCentered,
+					     optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticCentered,
+					     portfolio_progress_callback);
+    }
+
+    for (int i = 0; i < PORTFOLIO_SIZE; ++i)
+    {
+	portfolio_of_scheduled_plates[i] = portfolio_of_futures[i].get();
+    }
+    progress_callback(SEQ_PROGRESS_RANGE);
+
+    return portfolio_of_scheduled_plates[find_BestSequentialSchedule(portfolio_of_scheduled_plates)];    
+}
+
+
+std::vector<ScheduledPlate> schedule_ObjectsForSequentialPrint_viaOrderingPortfolio(const SolverConfiguration        &solver_configuration,
+										    const PrinterGeometry            &printer_geometry,
+										    const std::vector<ObjectToPrint> &objects_to_print,
+										    std::function<void(int)>          progress_callback)
+{
+    struct OptimizationInputParameters {
+	std::vector<ObjectToPrint> objects_to_print;
+	BoxOptimizationTactic box_optimization_tactic;
+	PolygonOptimizationTactic polygon_optimization_tactic;
+    };
+    
+    std::vector<OptimizationInputParameters> optimization_input_parameters;
+
+    const int ORDERING_PORTFOLIO_SIZE = 4;
+    
+    std::vector<std::vector<ScheduledPlate> > portfolio_of_scheduled_plates;
+    std::vector<std::future<std::vector<ScheduledPlate> > > portfolio_of_futures;
+
+    std::vector<ObjectToPrint> ascending_objects_to_print = objects_to_print;    
+    std::sort(ascending_objects_to_print.begin(), ascending_objects_to_print.end(),
+	      [](const ObjectToPrint &object_A, const ObjectToPrint &object_B) { return object_A.total_height < object_B.total_height; } );
+
+    std::vector<ObjectToPrint> descending_objects_to_print = objects_to_print;        
+    std::sort(descending_objects_to_print.begin(), descending_objects_to_print.end(),
+	      [](const ObjectToPrint &object_A, const ObjectToPrint &object_B) { return object_A.total_height > object_B.total_height; } );
+
+    std::vector<ObjectToPrint> shuffled_objects_to_print = objects_to_print;            
+    std::random_shuffle(shuffled_objects_to_print.begin(), shuffled_objects_to_print.end());
+
+    auto portfolio_progress_callback = [&](int progress)
+    {
+	static int best_progress = -1;
+    
+	std::mutex progress_mutex;
+	std::lock_guard<std::mutex> progress_guard(progress_mutex);
+	
+	if (progress < 0)
+	{
+	    best_progress = 0;
+	}
+	else
+	{
+	    if (progress > best_progress && progress < SEQ_PROGRESS_RANGE)
+	    {
+		best_progress = progress;
+	    }
+	}
+	progress_callback(best_progress);		
+    };
+    portfolio_progress_callback(-1);    
+
+    /* Objects ordering and optimization tactics ordered from the most promissing to the least promising */
+    optimization_input_parameters.push_back({objects_to_print,
+	                                     optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticCentered,
+					     optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticCentered});
+    optimization_input_parameters.push_back({ascending_objects_to_print,
+	                                     optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticCentered,
+					     optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticCentered});
+    optimization_input_parameters.push_back({descending_objects_to_print,
+	                                     optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticCentered,
+					     optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticCentered});
+    optimization_input_parameters.push_back({shuffled_objects_to_print,
+	                                     optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticCentered,
+					     optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticCentered});    
+
+    for (int i = 0; i < MIN(solver_configuration.number_of_threads, ORDERING_PORTFOLIO_SIZE); ++i)
+    {
+	portfolio_of_futures.push_back(std::async(schedule_ObjectsForSequentialPrint_viaTactic,
+						  solver_configuration,
+						  printer_geometry,
+						  optimization_input_parameters[i].objects_to_print,
+						  optimization_input_parameters[i].box_optimization_tactic,
+						  optimization_input_parameters[i].polygon_optimization_tactic,						  
+						  portfolio_progress_callback));
+    }
+    
+    for (unsigned int i = 0; i < portfolio_of_futures.size(); ++i)
+    {
+	portfolio_of_scheduled_plates.push_back(portfolio_of_futures[i].get());
+    }
+    progress_callback(SEQ_PROGRESS_RANGE);    
+       
+    return portfolio_of_scheduled_plates[find_BestSequentialSchedule(portfolio_of_scheduled_plates)];    
+}
+
+
+std::vector<ScheduledPlate> schedule_ObjectsForSequentialPrint_viaTacticPortfolio_(const SolverConfiguration        &solver_configuration,
+										   const PrinterGeometry            &printer_geometry,
+										   const std::vector<ObjectToPrint> &objects_to_print,
+										   std::function<void(int)>          progress_callback)
+{
+    const int PORTFOLIO_SIZE = 5;
+    
+    std::vector<std::vector<ScheduledPlate> > portfolio_of_scheduled_plates;
+    std::vector<std::future<std::vector<ScheduledPlate> > > portfolio_of_futures;
+
+    portfolio_of_futures.resize(PORTFOLIO_SIZE);    
+    portfolio_of_scheduled_plates.resize(PORTFOLIO_SIZE);
+
+    auto portfolio_progress_callback = [&](int progress)
+    {
+	static int best_progress = -1;
+    
+	std::mutex progress_mutex;
+	std::lock_guard<std::mutex> progress_guard(progress_mutex);
+	
+	if (progress < 0)
+	{
+	    best_progress = 0;
+	}
+	else
+	{
+	    if (progress > best_progress && progress < SEQ_PROGRESS_RANGE)
+	    {
+		best_progress = progress;
+	    }
+	}
+	progress_callback(best_progress);		
+    };
+    portfolio_progress_callback(-1);
+    
+    int future_index = 0;
+
+    portfolio_of_futures[future_index++] = std::async(schedule_ObjectsForSequentialPrint_viaTactic,
+						      solver_configuration,
+						      printer_geometry,
+						      objects_to_print,
+						      optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticCentered,
+						      optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticCentered,
+						      portfolio_progress_callback);            
+
+    portfolio_of_futures[future_index++] = std::async(schedule_ObjectsForSequentialPrint_viaTactic,
+						      solver_configuration,
+						      printer_geometry,
+						      objects_to_print,
+						      optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticSweepMaxYMaxX,
+						      optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticSweepMaxYMaxX,
+						      portfolio_progress_callback);
+
+    portfolio_of_futures[future_index++] = std::async(schedule_ObjectsForSequentialPrint_viaTactic,
+						      solver_configuration,
+						      printer_geometry,
+						      objects_to_print,
+						      optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticSweepMinYMaxX,
+						      optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticSweepMinYMaxX,
+						      portfolio_progress_callback);
+
+    portfolio_of_futures[future_index++] = std::async(schedule_ObjectsForSequentialPrint_viaTactic,
+						      solver_configuration,
+						      printer_geometry,
+						      objects_to_print,
+						      optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticSweepMaxYMinX,
+						      optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticSweepMaxYMinX,
+						      portfolio_progress_callback);
+
+    portfolio_of_futures[future_index++] = std::async(schedule_ObjectsForSequentialPrint_viaTactic,
+						      solver_configuration,
+						      printer_geometry,
+						      objects_to_print,
+						      optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticSweepMinYMinX,
+						      optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticSweepMinYMinX,
+						      portfolio_progress_callback);            
+
+    for (int i = 0; i < future_index; ++i)
+    {
+	portfolio_of_scheduled_plates[i] = portfolio_of_futures[i].get();
+    }
+    progress_callback(SEQ_PROGRESS_RANGE);
+
+    return portfolio_of_scheduled_plates[find_BestSequentialSchedule(portfolio_of_scheduled_plates)];
+}
+
+
+std::vector<ScheduledPlate> schedule_ObjectsForSequentialPrint_viaTacticPortfolio(const SolverConfiguration        &solver_configuration,
+										  const PrinterGeometry            &printer_geometry,
+										  const std::vector<ObjectToPrint> &objects_to_print,
+										  std::function<void(int)>          progress_callback)
+{
+    struct OptimizationInputParameters {
+	std::vector<ObjectToPrint> objects_to_print;
+	BoxOptimizationTactic box_optimization_tactic;
+	PolygonOptimizationTactic polygon_optimization_tactic;
+    };
+    
+    std::vector<OptimizationInputParameters> optimization_input_parameters;
+
+    const int TACTIC_PORTFOLIO_SIZE = 5;
+    
+    std::vector<std::vector<ScheduledPlate> > portfolio_of_scheduled_plates;
+    std::vector<std::future<std::vector<ScheduledPlate> > > portfolio_of_futures;
+
+    auto portfolio_progress_callback = [&](int progress)
+    {
+	static int best_progress = -1;
+    
+	std::mutex progress_mutex;
+	std::lock_guard<std::mutex> progress_guard(progress_mutex);
+	
+	if (progress < 0)
+	{
+	    best_progress = 0;
+	}
+	else
+	{
+	    if (progress > best_progress && progress < SEQ_PROGRESS_RANGE)
+	    {
+		best_progress = progress;
+	    }
+	}
+	progress_callback(best_progress);		
+    };
+    portfolio_progress_callback(-1);    
+
+    /* Objects ordering and optimization tactics ordered from the most promissing to the least promising */
+    
+    optimization_input_parameters.push_back({objects_to_print,
+	                                     optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticCentered,
+					     optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticCentered});
+    optimization_input_parameters.push_back({objects_to_print,
+	                                     optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticSweepMaxYMaxX,
+					     optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticSweepMaxYMaxX});
+    optimization_input_parameters.push_back({objects_to_print,
+	                                     optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticSweepMaxYMinX,
+					     optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticSweepMaxYMinX});
+    optimization_input_parameters.push_back({objects_to_print,
+	                                     optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticSweepMinYMaxX,
+					     optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticSweepMinYMaxX});    
+    optimization_input_parameters.push_back({objects_to_print,
+	                                     optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticSweepMinYMinX,
+					     optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticSweepMinYMinX});    
+
+    for (int i = 0; i < MIN(solver_configuration.number_of_threads, TACTIC_PORTFOLIO_SIZE); ++i)
+    {
+	portfolio_of_futures.push_back(std::async(schedule_ObjectsForSequentialPrint_viaTactic,
+						  solver_configuration,
+						  printer_geometry,
+						  optimization_input_parameters[i].objects_to_print,
+						  optimization_input_parameters[i].box_optimization_tactic,
+						  optimization_input_parameters[i].polygon_optimization_tactic,
+						  portfolio_progress_callback));
+    }
+    
+    for (unsigned int i = 0; i < portfolio_of_futures.size(); ++i)
+    {
+	portfolio_of_scheduled_plates.push_back(portfolio_of_futures[i].get());
+    }
+    progress_callback(SEQ_PROGRESS_RANGE);    
+       
+    return portfolio_of_scheduled_plates[find_BestSequentialSchedule(portfolio_of_scheduled_plates)];
+}
+
+
+std::vector<ScheduledPlate> schedule_ObjectsForSequentialPrint_viaFullPortfolio_(const SolverConfiguration        &solver_configuration,
+										 const PrinterGeometry            &printer_geometry,
+										 const std::vector<ObjectToPrint> &objects_to_print,
+										 std::function<void(int)>          progress_callback)
+{    
+    const int ORDERING_PORTFOLIO_SIZE = 4;
+    const int TACTIC_PORTFOLIO_SIZE = 5;    
+    
+    std::vector<std::vector<ScheduledPlate> > portfolio_of_scheduled_plates;
+    std::vector<std::future<std::vector<ScheduledPlate> > > portfolio_of_futures;
+
+    portfolio_of_futures.resize(ORDERING_PORTFOLIO_SIZE * TACTIC_PORTFOLIO_SIZE);    
+    portfolio_of_scheduled_plates.resize(ORDERING_PORTFOLIO_SIZE * TACTIC_PORTFOLIO_SIZE);
+
+    std::vector<std::vector<ObjectToPrint> > portfolio_objects_to_print;
+    portfolio_objects_to_print.resize(ORDERING_PORTFOLIO_SIZE);
+
+    portfolio_objects_to_print[0] = objects_to_print;
+    
+    portfolio_objects_to_print[1] = objects_to_print;
+    std::sort(portfolio_objects_to_print[1].begin(), portfolio_objects_to_print[1].end(),
+	      [](const ObjectToPrint &object_A, const ObjectToPrint &object_B) { return object_A.total_height < object_B.total_height; } );
+    
+    portfolio_objects_to_print[2] = objects_to_print;
+    std::sort(portfolio_objects_to_print[2].begin(), portfolio_objects_to_print[2].end(),
+	      [](const ObjectToPrint &object_A, const ObjectToPrint &object_B) { return object_A.total_height > object_B.total_height; } );
+    
+    portfolio_objects_to_print[3] = objects_to_print;
+    std::random_shuffle(portfolio_objects_to_print[3].begin(), portfolio_objects_to_print[3].end());
+
+    auto portfolio_progress_callback = [&](int progress)
+    {
+	static int best_progress = -1;
+    
+	std::mutex progress_mutex;
+	std::lock_guard<std::mutex> progress_guard(progress_mutex);
+	
+	if (progress < 0)
+	{
+	    best_progress = 0;
+	}
+	else
+	{
+	    if (progress > best_progress && progress < SEQ_PROGRESS_RANGE)
+	    {
+		best_progress = progress;
+	    }
+	}
+	progress_callback(best_progress);		
+    };    
+    portfolio_progress_callback(-1);
+    
+    int future_index = 0;
+    
+    for (unsigned int i = 0; i < ORDERING_PORTFOLIO_SIZE; ++i)
+    {
+	portfolio_of_futures[future_index++] = std::async(schedule_ObjectsForSequentialPrint_viaTactic,
+							  solver_configuration,
+							  printer_geometry,
+							  portfolio_objects_to_print[i],
+							  optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticCentered,
+							  optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticCentered,
+							  portfolio_progress_callback);
+    }
+    for (unsigned int i = 0; i < ORDERING_PORTFOLIO_SIZE; ++i)
+    {
+	portfolio_of_futures[future_index++] = std::async(schedule_ObjectsForSequentialPrint_viaTactic,
+							  solver_configuration,
+							  printer_geometry,
+							  portfolio_objects_to_print[i],
+							  optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticSweepMaxYMaxX,
+							  optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticSweepMaxYMaxX,
+							  portfolio_progress_callback);
+    }
+    for (unsigned int i = 0; i < ORDERING_PORTFOLIO_SIZE; ++i)
+    {
+	portfolio_of_futures[future_index++] = std::async(schedule_ObjectsForSequentialPrint_viaTactic,
+							  solver_configuration,
+							  printer_geometry,
+							  portfolio_objects_to_print[i],
+							  optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticSweepMinYMaxX,
+							  optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticSweepMinYMaxX,
+							  portfolio_progress_callback);
+    }
+    for (unsigned int i = 0; i < ORDERING_PORTFOLIO_SIZE; ++i)
+    {
+	portfolio_of_futures[future_index++] = std::async(schedule_ObjectsForSequentialPrint_viaTactic,
+							  solver_configuration,
+							  printer_geometry,
+							  portfolio_objects_to_print[i],
+							  optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticSweepMaxYMinX,
+							  optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticSweepMaxYMinX,
+							  portfolio_progress_callback);
+    }
+    for (unsigned int i = 0; i < ORDERING_PORTFOLIO_SIZE; ++i)
+    {
+	portfolio_of_futures[future_index++] = std::async(schedule_ObjectsForSequentialPrint_viaTactic,
+							  solver_configuration,
+							  printer_geometry,
+							  portfolio_objects_to_print[i],
+							  optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticSweepMinYMinX,
+							  optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticSweepMinYMinX,
+							  portfolio_progress_callback);
+    }
+    
+    for (int i = 0; i < future_index; ++i)
+    {
+	portfolio_of_scheduled_plates[i] = portfolio_of_futures[i].get();
+    }
+    progress_callback(SEQ_PROGRESS_RANGE);    
+
+    return portfolio_of_scheduled_plates[find_BestSequentialSchedule(portfolio_of_scheduled_plates)];        
+}
+
+    
+std::vector<ScheduledPlate> schedule_ObjectsForSequentialPrint_viaFullPortfolio(const SolverConfiguration        &solver_configuration,
+										const PrinterGeometry            &printer_geometry,
+										const std::vector<ObjectToPrint> &objects_to_print,
+										std::function<void(int)>          progress_callback)
+{
+    struct OptimizationInputParameters {
+	std::vector<ObjectToPrint> objects_to_print;
+	BoxOptimizationTactic box_optimization_tactic;
+	PolygonOptimizationTactic polygon_optimization_tactic;
+    };
+    
+    std::vector<OptimizationInputParameters> optimization_input_parameters;
+
+    const int ORDERING_PORTFOLIO_SIZE = 4;
+    const int TACTIC_PORTFOLIO_SIZE = 5;    
+    
+    std::vector<std::vector<ScheduledPlate> > portfolio_of_scheduled_plates;
+    std::vector<std::future<std::vector<ScheduledPlate> > > portfolio_of_futures;
+
+    std::vector<ObjectToPrint> ascending_objects_to_print = objects_to_print;    
+    std::sort(ascending_objects_to_print.begin(), ascending_objects_to_print.end(),
+	      [](const ObjectToPrint &object_A, const ObjectToPrint &object_B) { return object_A.total_height < object_B.total_height; } );
+
+    std::vector<ObjectToPrint> descending_objects_to_print = objects_to_print;        
+    std::sort(descending_objects_to_print.begin(), descending_objects_to_print.end(),
+	      [](const ObjectToPrint &object_A, const ObjectToPrint &object_B) { return object_A.total_height > object_B.total_height; } );
+
+    std::vector<ObjectToPrint> shuffled_objects_to_print = objects_to_print;            
+    std::random_shuffle(shuffled_objects_to_print.begin(), shuffled_objects_to_print.end());
+
+    auto portfolio_progress_callback = [&](int progress)
+    {
+	static int best_progress = -1;
+    
+	std::mutex progress_mutex;
+	std::lock_guard<std::mutex> progress_guard(progress_mutex);
+	
+	if (progress < 0)
+	{
+	    best_progress = 0;
+	}
+	else
+	{
+	    if (progress > best_progress && progress < SEQ_PROGRESS_RANGE)
+	    {
+		best_progress = progress;
+	    }
+	}
+	progress_callback(best_progress);		
+    };
+    portfolio_progress_callback(-1);    
+
+    /* Objects ordering and optimization tactics ordered from the most promissing to the least promising */
+    optimization_input_parameters.push_back({objects_to_print,
+	                                     optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticCentered,
+					     optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticCentered});
+    optimization_input_parameters.push_back({objects_to_print,
+	                                     optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticSweepMaxYMaxX,
+					     optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticSweepMaxYMaxX});
+    optimization_input_parameters.push_back({objects_to_print,
+	                                     optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticSweepMaxYMinX,
+					     optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticSweepMaxYMinX});
+    optimization_input_parameters.push_back({objects_to_print,
+	                                     optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticSweepMinYMaxX,
+					     optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticSweepMinYMaxX});    
+    optimization_input_parameters.push_back({objects_to_print,
+	                                     optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticSweepMinYMinX,
+					     optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticSweepMinYMinX});
+
+    optimization_input_parameters.push_back({ascending_objects_to_print,
+	                                     optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticCentered,
+					     optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticCentered});    
+    optimization_input_parameters.push_back({ascending_objects_to_print,
+	                                     optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticSweepMaxYMaxX,
+					     optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticSweepMaxYMaxX});
+    optimization_input_parameters.push_back({ascending_objects_to_print,
+	                                     optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticSweepMaxYMinX,
+					     optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticSweepMaxYMinX});
+    optimization_input_parameters.push_back({ascending_objects_to_print,
+	                                     optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticSweepMinYMaxX,
+					     optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticSweepMinYMaxX});    
+    optimization_input_parameters.push_back({ascending_objects_to_print,
+	                                     optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticSweepMinYMinX,
+					     optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticSweepMinYMinX});
+
+    optimization_input_parameters.push_back({descending_objects_to_print,
+	                                     optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticCentered,
+					     optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticCentered});
+    optimization_input_parameters.push_back({descending_objects_to_print,
+	                                     optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticSweepMaxYMaxX,
+					     optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticSweepMaxYMaxX});
+    optimization_input_parameters.push_back({descending_objects_to_print,
+	                                     optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticSweepMaxYMinX,
+					     optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticSweepMaxYMinX});
+    optimization_input_parameters.push_back({descending_objects_to_print,
+	                                     optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticSweepMinYMaxX,
+					     optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticSweepMinYMaxX});    
+    optimization_input_parameters.push_back({descending_objects_to_print,
+	                                     optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticSweepMinYMinX,
+					     optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticSweepMinYMinX});
+
+    optimization_input_parameters.push_back({shuffled_objects_to_print,
+	                                     optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticCentered,
+					     optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticCentered});
+    optimization_input_parameters.push_back({shuffled_objects_to_print,
+	                                     optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticSweepMaxYMaxX,
+					     optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticSweepMaxYMaxX});
+    optimization_input_parameters.push_back({shuffled_objects_to_print,
+	                                     optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticSweepMaxYMinX,
+					     optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticSweepMaxYMinX});
+    optimization_input_parameters.push_back({shuffled_objects_to_print,
+	                                     optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticSweepMinYMaxX,
+					     optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticSweepMinYMaxX});    
+    optimization_input_parameters.push_back({shuffled_objects_to_print,
+	                                     optimize_ConsequentialWeakPolygonNonoverlapping_BoxTacticSweepMinYMinX,
+					     optimize_ConsequentialWeakPolygonNonoverlapping_PolygonTacticSweepMinYMinX});
+    
+
+    for (int i = 0; i < MIN(solver_configuration.number_of_threads, TACTIC_PORTFOLIO_SIZE * ORDERING_PORTFOLIO_SIZE); ++i)
+    {
+	portfolio_of_futures.push_back(std::async(schedule_ObjectsForSequentialPrint_viaTactic,
+						  solver_configuration,
+						  printer_geometry,
+						  optimization_input_parameters[i].objects_to_print,
+						  optimization_input_parameters[i].box_optimization_tactic,
+						  optimization_input_parameters[i].polygon_optimization_tactic,						  
+						  portfolio_progress_callback));
+    }
+    
+    for (unsigned int i = 0; i < portfolio_of_futures.size(); ++i)
+    {
+	portfolio_of_scheduled_plates.push_back(portfolio_of_futures[i].get());
+    }
+    progress_callback(SEQ_PROGRESS_RANGE);    
+       
+    return portfolio_of_scheduled_plates[find_BestSequentialSchedule(portfolio_of_scheduled_plates)];
+}
+
+
+std::vector<ScheduledPlate> schedule_ObjectsForSequentialPrint_viaCombinedPortfolio(const SolverConfiguration        &solver_configuration,
+										    const PrinterGeometry            &printer_geometry,
+										    const std::vector<ObjectToPrint> &objects_to_print,
+										    std::function<void(int)>          progress_callback)
+{
+    bool lepox = false;
+    
+    for (unsigned int i = 0; i < objects_to_print.size(); ++i)
+    {
+	if (objects_to_print[i].glued_to_next)
+	{
+	    lepox = true;
+	    break;
+	}
+    }
+
+    if (lepox)
+    {
+	return schedule_ObjectsForSequentialPrint_viaTacticPortfolio(solver_configuration,
+								     printer_geometry,
+								     objects_to_print,
+								     progress_callback);	
+    }
+    else
+    {
+	return schedule_ObjectsForSequentialPrint_viaFullPortfolio(solver_configuration,
+								   printer_geometry,
+								   objects_to_print,
+								   progress_callback);
+    }
 }
 
     
@@ -824,7 +1476,7 @@ int schedule_ObjectsForSequentialPrint(const SolverConfiguration        &solver_
 {
     #ifdef PROFILE
     clock_t start, finish;
-    start = clock();	
+    start = clock();
     #endif
 
     #ifdef DEBUG
@@ -871,7 +1523,7 @@ int schedule_ObjectsForSequentialPrint(const SolverConfiguration        &solver_
 		else
 		{
 		    decimated_polygon = objects_to_print[i].pgns_at_height[j].second;
-            Slic3r::Biz::Algorithms::Polygon::make_counter_clockwise(decimated_polygon);
+		    decimated_polygon.make_counter_clockwise();
 		}
 		if (!check_PolygonSizeFitToPlate(solver_configuration, SEQ_SLICER_SCALE_FACTOR, decimated_polygon))
 		{
@@ -1130,7 +1782,7 @@ int schedule_ObjectsForSequentialPrint(const SolverConfiguration        &solver_
 	    bool split = false;
 	    for (unsigned int i = 0; i < decided_polygons.size(); ++i)
 	    {
-		if (solvable_objects[decided_polygons[i]].lepox_to_next && !is_scheduled(decided_polygons[i] + 1, decided_polygons))
+		if (solvable_objects[i].lepox_to_next && !is_scheduled(i + 1, decided_polygons))
 		{
 		    split = true;
 		    break;
@@ -1149,7 +1801,7 @@ int schedule_ObjectsForSequentialPrint(const SolverConfiguration        &solver_
 	    {
 		trans_bed_lepox = false;
 	    }
-	    std::multimap<double, int> scheduled_polygons; // two objects can have the same time
+	    std::map<double, int> scheduled_polygons;
 	    for (unsigned int i = 0; i < decided_polygons.size(); ++i)
 	    {
 		scheduled_polygons.insert(std::pair<double, int>(times_T[decided_polygons[i]].as_double(), decided_polygons[i]));
@@ -1321,7 +1973,7 @@ int schedule_ObjectsForSequentialPrint(const SolverConfiguration                
 		else
 		{
 		    decimated_polygon = objects_to_print[i].pgns_at_height[j].second;
-            Slic3r::Biz::Algorithms::Polygon::make_counter_clockwise(decimated_polygon);
+		    decimated_polygon.make_counter_clockwise();
 		}
 		
 		if (!check_PolygonSizeFitToPlate(solver_configuration, SEQ_SLICER_SCALE_FACTOR, decimated_polygon))
@@ -1469,7 +2121,7 @@ int schedule_ObjectsForSequentialPrint(const SolverConfiguration                
 	    bool split = false;
 	    for (unsigned int i = 0; i < decided_polygons.size(); ++i)
 	    {
-		if (solvable_objects[decided_polygons[i]].lepox_to_next && !is_scheduled(decided_polygons[i] + 1, decided_polygons))
+		if (solvable_objects[i].lepox_to_next && !is_scheduled(i + 1, decided_polygons))
 		{
 		    split = true;
 		    break;
@@ -1488,7 +2140,7 @@ int schedule_ObjectsForSequentialPrint(const SolverConfiguration                
 	    {
 		trans_bed_lepox = false;
 	    }
-	    std::multimap<double, int> scheduled_polygons; // two objects can have the same time
+	    std::map<double, int> scheduled_polygons;
 	    for (unsigned int i = 0; i < decided_polygons.size(); ++i)
 	    {
 		scheduled_polygons.insert(std::pair<double, int>(times_T[decided_polygons[i]].as_double(), decided_polygons[i]));

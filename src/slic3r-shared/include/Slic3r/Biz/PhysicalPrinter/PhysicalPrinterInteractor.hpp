@@ -10,6 +10,7 @@
 #include "Slic3r/Biz/IListObserver.hpp"
 #include "Slic3r/Biz/ConnectPrinter/ConnectPrinterService.hpp"
 #include "Slic3r/Biz/Preset/PrinterPresetSelector.hpp"
+#include "Slic3r/Biz/Preset/PreferredMaterialTypes.hpp"
 #include "Slic3r/Biz/ISelectedConfigContainerChangedListener.hpp"
 #include "Slic3r/Biz/Preset/IPresetChangedListener.hpp"
 #include "Slic3r/Biz/Preset/PresetInteractor.hpp"
@@ -79,7 +80,11 @@ public:
 
     Preset::PrinterPresetSelector& printer_preset_selector();
 
-    /// Explicit user selection for this session, fails when no printer config matches.
+    /**
+     * @brief Explicit user selection for this session. Asks about unsaved changes before
+     * the printer config is switched.
+     * @return False if no printer config matches or the user canceled the switch.
+     */
     bool select_uuid(const std::string& uuid);
 
     /**
@@ -104,9 +109,16 @@ public:
     bool is_connect_printer_selected() const;
 
     /**
-     * @note Also selects this printer
+     * @note Also selects this printer. Of a Connect printer only the sheet is stored, its
+     * nozzles go to the current config container alone.
+     * @return False if the user canceled the switch of the printer config because of unsaved
+     * changes; the printer isn't stored then.
      */
-    void create_or_save_physical_printer(const PhysicalPrinterConfig& printer);
+    bool create_or_save_physical_printer(const PhysicalPrinterConfig& printer);
+
+    /// @brief The printer with the nozzles of the current config container, when it is the
+    /// Connect printer selected there.
+    PhysicalPrinterConfig with_selected_nozzles(const PhysicalPrinterConfig& printer);
 
     /**
      * @brief Stores the printer without selecting it.
@@ -159,10 +171,35 @@ private:
     void restore_last_used_selection();
     /// True if the printer may be selected (a Connect printer needs a login).
     bool can_be_selected_at(size_t index) const;
-    bool is_printer_compatible(size_t index, const Domain::Preset::HwPrinterConfig& config) const;
+    /// @param remembered The config container already uses the printer: nozzles of a Connect
+    /// printer may differ then.
+    bool is_printer_compatible(
+        size_t index,
+        const Domain::Preset::HwPrinterConfig& config,
+        bool remembered = false
+    ) const;
     /// Selects the printer and remembers it in the current config container.
-    bool apply_selection(const std::string& uuid, bool apply_hw_config);
-    void select_connect_materials(const std::string& printer_uuid);
+    bool apply_selection(
+        const PhysicalPrinterConfig& physical_printer,
+        bool apply_hw_config,
+        const Preset::PreferredMaterialTypes& material_types = {}
+    );
+    /// Explicit selection without the check of unsaved changes.
+    bool pick_printer(
+        const PhysicalPrinterConfig& printer,
+        const Preset::PreferredMaterialTypes& material_types
+    );
+    /**
+     * @brief Checks unsaved changes before the hw config of @p printer is applied.
+     * @return False if the user canceled the switch.
+     */
+    bool can_apply_hw_config(
+        const PhysicalPrinterConfig& printer,
+        const Preset::PreferredMaterialTypes& material_types
+    );
+    /// Types of the materials loaded in the Connect printer, empty for other printers.
+    Preset::PreferredMaterialTypes
+    connect_material_types(const PhysicalPrinterConfig& printer) const;
     void clear_selection();
     void set_last_used(const std::string& uuid);
 

@@ -1,7 +1,7 @@
 #include "Slic3r/Biz/PrintHost/PrintHostOctoPrint.hpp"
 
 #include "Slic3r/Biz/Network/Bonjour.hpp"
-#include "Slic3r/Biz/I18N/I18N.hpp"
+#include "Slic3r/Biz/I18N.hpp"
 #include "Slic3r/Log.hpp"
 
 #include "fmt/format.h"
@@ -461,7 +461,9 @@ void PrintHostOctoPrint::set_auth(Network::IHttp* http) const
     const PhysicalPrinter::PrinterUpload* auth = std::get_if<PhysicalPrinter::PrinterUpload>(&m_print_host_config.payload);
     ASSERT(auth);
 
-    http->header("X-Api-Key", auth->api_key);
+    if (!auth->api_key.empty()) {
+        http->header("X-Api-Key", auth->api_key);
+    }
 
     if (!auth->ca_file.empty()) {
         http->ca_file(auth->ca_file);

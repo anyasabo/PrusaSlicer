@@ -1,7 +1,7 @@
 #include "Slic3r/App/Plater/TranslationDialog.hpp"
 #include "Slic3r/App/Plater/PlaceOnBedButton.hpp"
 #include "Slic3r/App/Plater/PlaterGizmosHelper.hpp"
-#include "Slic3r/Biz/I18N/I18N.hpp"
+#include "Slic3r/Biz/I18N.hpp"
 #include "Slic3r/App/Yoga/Text.hpp"
 #include "Slic3r/App/Yoga/LayoutButton.hpp"
 #include "Slic3r/App/Yoga/ToggleButton.hpp"
@@ -31,6 +31,7 @@ TranslationDialog::TranslationDialog(
     m_project_interactor{project_interactor},
     m_projects{project_interactor}
 {
+    set_object_name("TranslationDialog");
     m_scene_provider.add_listener<App::Plater::ISelectionExtentsChangedListener>(this);
     m_project_interactor.scene_interactor().add_listener<Biz::ISelectedBedInstancesChangedListener>(
         this

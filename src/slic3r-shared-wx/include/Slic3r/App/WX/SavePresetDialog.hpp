@@ -156,6 +156,7 @@ private:
 
 private:
     std::vector<std::unique_ptr<Item>> m_items;
+    NamesPerKindMap m_names_per_kind;
 
     wxScrolledWindow* m_scrolled_panel{nullptr};
     wxBoxSizer* m_presets_sizer{nullptr};

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Slic3r/Biz/ObjectList/ConfigContainerObservableList.hpp"
+#include "Slic3r/Biz/ObjectList/ObjectListSelection.hpp"
 
 #include "Slic3r/Biz/IConfigContainerListChangedListener.hpp"
 #include "Slic3r/Biz/ProjectScoped.hpp"
@@ -31,6 +32,8 @@ struct ObjectListProjectContext
 {
     Biz::UnsharedPointer<ConfigContainerObservableList> printer_groups;
     Biz::UnsharedPointer<ObjectObservableList> out_of_bed_objects;
+    /** @brief The row a Shift+click in the list ranges from, see ObjectListSelector. */
+    std::optional<ListRow> selection_anchor;
 
     void ensure(Biz::ProjectInteractor& project_interactor, Domain::SelectionId project_id);
 };
@@ -65,6 +68,25 @@ public:
     std::weak_ptr<ConfigContainerObservableList> printer_groups(Domain::SelectionId project_id);
     std::weak_ptr<ObjectObservableList> out_of_bed_objects(Domain::SelectionId project_id);
 
+    /**
+     * @brief Applies a click on @p row of the selected project's list to its bed and object
+     * selections, see ObjectListSelector for the rules.
+     */
+    void select_row(const ListRow& row, ClickModifier modifier);
+
+    /**
+     * @brief Makes sure @p row is selected before an action applied to the whole selection, see
+     * ObjectListSelector::modifier_to_select() for the rules and the parameters.
+     */
+    void select_row_unless_selected(const ListRow& row, bool row_checked, ClickModifier modifier);
+
+    /**
+     * @brief Selects @p row as select_row_unless_selected() does, but only if the instances
+     * selected then can be extracted to a separate object.
+     * @return false if they can't be extracted, the selection is left as it is then.
+     */
+    bool select_row_for_extraction(const ListRow& row, bool row_checked, ClickModifier modifier);
+
     // IConfigContainerListChangedListener
     void on_config_container_list_changed(Domain::SelectionId project_id) override;
     void on_config_container_bed_list_changed(
@@ -77,8 +99,10 @@ public:
 
 private:
     ObjectListProjectContext& context(Domain::SelectionId project_id);
+    ObjectListSelector selector(Domain::SelectionId project_id);
     void refresh(Domain::SelectionId project_id);
 
+    Scene::SceneInteractor& m_scene_interactor;
     Biz::ProjectInteractor* m_project_interactor{nullptr};
 
     ListenerScope<IConfigContainerListChangedListener, Scene::SceneInteractor, ObjectListInteractor>

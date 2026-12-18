@@ -2,9 +2,14 @@
 #include "Slic3r/App/AppServices.hpp"
 #include "Slic3r/App/Platform/IFileExplorerHandler.hpp"
 #include "Slic3r/Biz/FileDownloader/FileDownloaderJob.hpp"
+#include "Slic3r/Biz/FileOpen/FileLoadJob.hpp"
 #include "Slic3r/App/DisplayStrings.hpp"
 
-#include "Slic3r/Biz/I18N/I18N.hpp"
+#include "Slic3r/Biz/I18N.hpp"
+#include "Slic3r/App/ConnectServiceName.hpp"
+
+#include <fmt/format.h>
+#include <fmt/ranges.h>
 #include "Slic3r/Biz/ProjectInteractor.hpp"
 
 #include <ranges>
@@ -30,8 +35,13 @@ PopNotificationCenter::PopNotificationCenter(Biz::ProjectInteractor& project_int
 {
     m_project_interactor.status_cache().add_listener<Biz::IStatusCacheChangedListener>(this);
     m_project_interactor.add_listener<Biz::IProjectsChangedListener>(this);
+    m_project_interactor.add_listener<Biz::ISelectedProjectChangedListener>(this);
+    m_project_interactor.backup_store().add_listener<Biz::IBackupStoreListener>(this);
     m_project_interactor.file_opening_interactor().add_listener<Biz::FileOpen::IFileOpenEventListener>(this);
     m_project_interactor.arrange_interactor().add_listener<Biz::IArrangeEventsListener>(this);
+    m_project_interactor.preset_interactor().add_listener<Biz::Preset::IPresetChangedListener>(
+        this
+    );
     m_list_sort_filter.set_source_model(&m_notification_list);
 
     auto sort_fn = [](const PopNotificationData& lhs, const PopNotificationData& rhs)
@@ -45,6 +55,13 @@ PopNotificationCenter::PopNotificationCenter(Biz::ProjectInteractor& project_int
         return false;
     };
     m_list_sort_filter.set_sort_fn(sort_fn);
+    m_list_sort_filter.set_filter_fn(
+        [this](const PopNotificationData& notification, size_t)
+        {
+            return notification.project_id == Domain::INVALID_ID
+                || notification.project_id == m_project_interactor.selected_project_id();
+        }
+    );
 }
 
 void PopNotificationCenter::upsert_notification(PopNotificationData data, PopNotificationObservableList::Matcher matcher)
@@ -154,6 +171,8 @@ void PopNotificationCenter::on_job_manager_status_changed(const JobManagerStatus
             on_download_job_status_changed(job_name, progress);
         } else if (job_name.starts_with("arrange")) {
             on_arrange_job_progress(job_name, progress);
+        } else if (job_name.starts_with(Biz::FileOpen::FILE_LOAD_JOB_PREFIX)) {
+            // Shown by LoadingProgressDialog.
         } else if (const JobNotificationSpec* spec{find_job_spec(job_name)}) {
             on_job_progress(*spec, job_name, progress);
         }
@@ -454,6 +473,31 @@ void PopNotificationCenter::on_download_job_status_changed(
 }
 
 namespace {
+std::optional<Domain::BedRef> bed_using_disabled_extruder(
+    Biz::ProjectInteractor& project_interactor,
+    const Domain::Project& project,
+    const Domain::SlicingId slicing_id
+)
+{
+    const Domain::ConfigContainer* config_container{
+        project.find_config_container_by_bed_instance_id(slicing_id.bed_instance_id)
+    };
+    if (config_container == nullptr) {
+        return std::nullopt;
+    }
+
+    const std::vector<bool> used{project_interactor.extruder_interactor().used_extruders(
+        slicing_id.project_id,
+        config_container->id().id
+    )};
+    for (size_t slot = 0; slot < used.size(); ++slot) {
+        if (used[slot] && !config_container->selected_preset().is_extruder_enabled(slot)) {
+            return Domain::BedRef{config_container->id().id, slicing_id.bed_instance_id};
+        }
+    }
+    return std::nullopt;
+}
+
 std::string slicing_status_to_string(const SlicingStatusCode status)
 {
     switch (status) {
@@ -624,6 +668,33 @@ void PopNotificationCenter::on_status_cache_errors_changed(const Domain::Slicing
     const std::string header{m_project_interactor.get_project_name(slicing_id.project_id)};
     const Domain::Project& project{m_project_interactor.workbench().project(slicing_id.project_id)};
     for (const Error& error : errors) {
+        std::vector<PopNotificationButtonData> buttons;
+        if (error.code == ErrorCode::InvalidExtruders && m_edit_extruders_fn) {
+            if (const auto
+                    bed{bed_using_disabled_extruder(m_project_interactor, project, slicing_id)})
+            {
+                buttons.push_back(
+                    {_u8L("Edit extruders"),
+                     [this, bed = *bed]()
+                     {
+                         m_project_interactor.scene_interactor().bed_selection().select_one(bed);
+                         m_edit_extruders_fn();
+                         return false;
+                     }}
+                );
+            }
+        }
+        buttons.push_back(
+            {_u8L("See more"),
+             [this]()
+             {
+                 if (m_open_invalid_data_dialog_fn) {
+                     m_open_invalid_data_dialog_fn();
+                 }
+                 return true;
+             }}
+        );
+
         m_notification_list.upsert_notification(
             PopNotificationData{
                 PopNotificationType::SlicingError,
@@ -632,18 +703,7 @@ void PopNotificationCenter::on_status_cache_errors_changed(const Domain::Slicing
                 PopNotificationLayoutHeaderTextButtons{
                     header,
                     to_display_string(error, project),
-                    {
-                        PopNotificationButtonData{
-                            _u8L("See more"),
-                            [this]()
-                            {
-                                if (m_open_invalid_data_dialog_fn) {
-                                    m_open_invalid_data_dialog_fn();
-                                }
-                                return true;
-                            }
-                        }
-                    }
+                    buttons
                 },
                 Payload{error.code, slicing_id},
                 slicing_id.project_id
@@ -763,6 +823,18 @@ PopNotificationLayout upload_layout(const PrintHostProgressNotificationData& dat
             msg = fmt::format("Uploading to {} has finished.", data.target);
         } else {
             msg = fmt::format("Uploading {} to {} has finished.", data.filename, data.target);
+        }
+        if (data.show_printer_page_fn != nullptr) {
+            // TRN Button on a finished upload notification: show the printer in the Connect tab.
+            return PopNotificationLayoutTextButtons{
+                std::move(msg),
+                {{_u8L("Show printer"),
+                  [show_printer_page = data.show_printer_page_fn]()
+                  {
+                      show_printer_page();
+                      return true;
+                  }}}
+            };
         }
         return PopNotificationLayoutText(std::move(msg));
     }
@@ -1019,6 +1091,14 @@ void PopNotificationCenter::on_print_host_info(
                 };
         }
     }
+    if (tag == PrintHostJobInfoTag::ConnectPrinterAddress) {
+        payload.show_printer_page_fn = [this, msg]()
+            {
+                if (m_switch_left_tab_fn) {
+                    m_switch_left_tab_fn(LeftBarTabs::Printers, msg);
+                }
+            };
+    }
     if (tag == PrintHostJobInfoTag::OperationType && msg == "export") {
         payload.is_upload = false;
     }
@@ -1158,6 +1238,9 @@ void PopNotificationCenter::on_user_account_logged_out()
 {
     m_notification_list.close_notifications_of_type(PopNotificationType::UserAccountLogin);
     m_notification_list.close_notifications_of_type(PopNotificationType::UserAccountTransientError);
+    m_notification_list.close_notifications_of_type(
+        PopNotificationType::UserAccountCredentialExpiry
+    );
 
     const boost::filesystem::path avatar{m_project_interactor.user_account_interactor().avatar()};
     const std::string image_path{boost::filesystem::exists(avatar) ? avatar.string() : std::string{}};
@@ -1199,8 +1282,7 @@ void PopNotificationCenter::on_user_account_action_retry(
             PopNotificationLevel::Warning,
             0s,
             PopNotificationLayoutHeaderTextButtons(
-                // TRN Header of the Prusa Account retry notification.
-                _u8L("Prusa Account"),
+                account_service_name(),
                 text,
                 // TRN Button on the Prusa Account retry notification. Cancels the retried request.
                 {{_u8L("Cancel"),
@@ -1212,6 +1294,35 @@ void PopNotificationCenter::on_user_account_action_retry(
             )
         },
         never_equal_matcher
+    );
+}
+
+void PopNotificationCenter::on_user_account_credential_expires_soon(std::time_t expires_at)
+{
+    const long long seconds_left =
+        std::max<long long>(0, static_cast<long long>(expires_at - std::time(nullptr)));
+    const long long days_left = (seconds_left + 24 * 60 * 60 - 1) / (24 * 60 * 60);
+    const std::string text    = days_left <= 1 ?
+        // TRN Connect Local notification: the sign-in of the app ends within a day and cannot be renewed.
+        _u8L("Your sign-in to Prusa Connect (local) ends within a day. Sign in again after that.") :
+        fmt::format(
+            fmt::runtime(_L_PLURAL_u8(
+                // TRN Connect Local notification: the sign-in of the app ends soon and cannot be renewed. {} is a number of days.
+                "Your sign-in to Prusa Connect (local) ends in {} day. Sign in again after that.",
+                "Your sign-in to Prusa Connect (local) ends in {} days. Sign in again after that.",
+                static_cast<int>(days_left)
+            )),
+            days_left
+        );
+    m_notification_list.upsert_notification(
+        PopNotificationData{
+            PopNotificationType::UserAccountCredentialExpiry,
+            PopNotificationLevel::Warning,
+            0s,
+            // TRN Header of the Connect Local sign-in expiration notification.
+            PopNotificationLayoutHeaderText{_u8L("Prusa Connect (local)"), text}
+        },
+        always_equal_matcher
     );
 }
 
@@ -1230,6 +1341,45 @@ void PopNotificationCenter::on_project_load_failed(const std::string& error)
             PopNotificationLayoutText{error}
         },
         never_equal_matcher
+    );
+}
+
+void PopNotificationCenter::on_project_save_failed(const std::string& error)
+{
+    upsert_notification(
+        PopNotificationData{
+            PopNotificationType::SaveError,
+            PopNotificationLevel::Error,
+            0s,
+            PopNotificationLayoutHeaderText{
+                // TRN Notification header: saving the project into a 3mf file failed.
+                _u8L("Project was not saved."),
+                error
+            }
+        },
+        never_equal_matcher
+    );
+}
+
+void PopNotificationCenter::on_selected_project_changed(size_t)
+{
+    m_list_sort_filter.invalidate();
+}
+
+void PopNotificationCenter::on_backup_failed(const std::string& error)
+{
+    upsert_notification(
+        PopNotificationData{
+            PopNotificationType::BackupError,
+            PopNotificationLevel::Warning,
+            0s,
+            PopNotificationLayoutHeaderText{
+                // TRN Notification header: automatic project backup for crash recovery failed.
+                _u8L("Project backup failed."),
+                error
+            }
+        },
+        always_equal_matcher
     );
 }
 
@@ -1441,8 +1591,11 @@ void PopNotificationCenter::on_fatal_arrange_error(
 
 void PopNotificationCenter::on_connect_handler_error(const std::string& msg)
 {
-    // TRN Header of the Prusa Connect error notification.
-    const std::string header{_u8L("Prusa Connect error")};
+    const std::string header{fmt::format(
+        // TRN Header of the Prusa Connect error notification, {} is the name of the service.
+        fmt::runtime(_u8L("{} error")),
+        connect_service_name()
+    )};
 
     upsert_notification(
         PopNotificationData{
@@ -1471,6 +1624,41 @@ void PopNotificationCenter::on_printer_preset_selection_warning(const std::strin
         },
         never_equal_matcher
     );
+}
+
+void PopNotificationCenter::on_extruders_disabled(
+    Domain::SelectionId project_id,
+    Domain::SelectionId,
+    const std::vector<size_t>& slot_indices
+)
+{
+    m_notification_list.close_notifications_of_type(PopNotificationType::ExtrudersDisabled);
+    upsert_notification(
+        PopNotificationData{
+            PopNotificationType::ExtrudersDisabled,
+            PopNotificationLevel::Warning,
+            30s,
+            PopNotificationLayoutHeaderText{
+                _u8L("Extruders disabled"),
+                fmt::format(
+                    // TRN Notification body, {} is a list of extruder numbers, e.g. "2, 4".
+                    fmt::runtime(_u8L("No print profile fits their nozzles: {}")),
+                    fmt::join(
+                        slot_indices | std::views::transform([](size_t slot) { return slot + 1; }),
+                        ", "
+                    )
+                )
+            },
+            PopNotificationPayload{},
+            project_id
+        },
+        never_equal_matcher
+    );
+}
+
+void PopNotificationCenter::on_enabled_extruders_changed(Domain::SelectionId, Domain::SelectionId)
+{
+    m_notification_list.close_notifications_of_type(PopNotificationType::ExtrudersDisabled);
 }
 
 void PopNotificationCenter::on_file_explorer_error(

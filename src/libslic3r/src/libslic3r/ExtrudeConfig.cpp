@@ -7,6 +7,8 @@ ExtrudeConfig::ExtrudeConfig(const Domain::ConfigView& config) :
     first_layer_acceleration_over_raft{
         config.get<std::vector<double>>("first_layer_acceleration_over_raft")
     },
+    over_support_interface_acceleration{config.get<
+        std::vector<double>>("over_support_interface_acceleration")},
     bridge_acceleration{config.get<std::vector<double>>("bridge_acceleration")},
     top_solid_infill_acceleration{config.get<std::vector<double>>("top_solid_infill_acceleration")},
     solid_infill_acceleration{config.get<std::vector<double>>("solid_infill_acceleration")},
@@ -35,7 +37,6 @@ ExtrudeConfig::ExtrudeConfig(const Domain::ConfigView& config) :
     retract_layer_change{config.get<std::vector<bool>>("retract_layer_change")},
     travel_acceleration{config.get<double>("travel_acceleration")},
     travel_short_distance_acceleration{config.get<double>("travel_short_distance_acceleration")},
-    max_volumetric_speed{config.get<std::vector<double>>("max_volumetric_speed")},
     filament_max_volumetric_speed{config.get<std::vector<double>>("filament_max_volumetric_speed")},
     filament_infill_max_crossing_speed{
         config.get<std::vector<double>>("filament_infill_max_crossing_speed")
@@ -96,6 +97,7 @@ ExtrudeConfig::ExtrudeConfig(const Domain::ConfigView& config) :
     first_layer_speed_over_raft{
         config.get<std::vector<Domain::FloatOrPercentage>>("first_layer_speed_over_raft")
     },
+    over_support_interface_speed{config.get<std::vector<double>>("over_support_interface_speed")},
     avoid_crossing_perimeters_max_detour{
         config.get<double>("avoid_crossing_perimeters_max_detour")
     },

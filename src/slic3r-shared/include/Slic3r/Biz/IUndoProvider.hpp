@@ -18,6 +18,7 @@ enum class UndoSnapshotType
     Scale,
     SetScale,
     RevertScale,
+    Mirror,
     PlaceOnFace,
     Arrange,
     Cut,
@@ -124,6 +125,7 @@ enum class UndoSnapshotType
     ReplaceWithStl,
     ReloadFromDisk,
     EditVirtualExtruders,
+    EditExtruders,
     ReorderVolumes,
 };
 

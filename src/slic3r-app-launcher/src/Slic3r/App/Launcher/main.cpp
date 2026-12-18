@@ -7,10 +7,14 @@
 
 #include "Slic3r/App/CLI/CLIApp.hpp"
 #include "Slic3r/App/Launcher/ReadCLI.hpp"
+#include "Slic3r/Biz/Network/HttpCurl.hpp"
+#include "Slic3r/Biz/Network/HttpFactory.hpp"
+#include "Slic3r/Biz/Network/ServerTrustStore.hpp"
 #include "Slic3r/Biz/Network/ServiceConfig.hpp"
 #include "Slic3r/Assert.hpp"
 #include "Slic3r/Log.hpp"
 #include "Slic3r/App/AppConfig.hpp"
+#include "Slic3r/App/AppConfigInteractor.hpp"
 #include "Slic3r/App/AppServices.hpp"
 
 #include "SentryScope.hpp"
@@ -41,7 +45,8 @@ extern "C" {
     {
         return "leak:libfontconfig\n" // FontConfig looks like it leaks, but it doesn't.
                "leak:libglib-2.0.so\n"
-               "leak:TPrsStd_DriverTable::Get\n"; // OpenCASCADE singleton, not a real leak.
+               "leak:TPrsStd_DriverTable::Get\n" // OpenCASCADE singleton, not a real leak.
+               "leak:wxGLCanvasEGL::InitConfig\n"; // wxWidgets never calls eglTerminate.
     }
 }
 
@@ -114,9 +119,16 @@ int main(int argc, char** argv)
 
     auto& app_services{Slic3r::App::AppServices::instance()};
     app_services.set_app_config(Slic3r::App::AppConfig::create_app_config());
+    Slic3r::Biz::Network::HttpFactory::instance().set_create_fn(
+        Slic3r::Biz::Network::HttpCurl::creator(
+            [&store = app_services.server_trust_store()](const std::string& url)
+            { return store.trust_for_url(url); }
+        )
+    );
+    app_services.app_config_interactor().apply_service_mode();
 
     const std::optional<Slic3r::App::Launcher::SentryScope> sentry{
-        app_services.app_config().is_sentry_enabled() ?
+        app_services.app_config_interactor().is_sentry_enabled() ?
             std::optional<Slic3r::App::Launcher::SentryScope>{std::in_place} :
             std::nullopt};
 

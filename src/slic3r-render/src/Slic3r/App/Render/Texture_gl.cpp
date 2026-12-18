@@ -17,9 +17,11 @@ int Texture::height() const
     return m_height;
 }
 
-Texture::Texture(Device& device)
-    : WithInternal::WithInternal(InternalType<GL::GLTextureInternal>()), m_device(device)
+Texture::Texture(Device& device, TextureTarget target) :
+    WithInternal::WithInternal(InternalType<GL::GLTextureInternal>(), target),
+    m_device(device)
 {
+    DEBUG_ASSERT(target == TextureTarget::Texture2D || target == TextureTarget::Texture2DArray);
     glGenTextures(1, &get_internal_as<GL::GLTextureInternal>().m_id);
     glCheck();
 }
@@ -27,9 +29,9 @@ Texture::Texture(Device& device)
 Texture::~Texture()
 {
     auto& device = m_device.get_internal_as<GL::GLDeviceInternal>();
-    device.unbind_texture(0, *this);
     glDeleteTextures(1, &get_internal_as<GL::GLTextureInternal>().m_id);
     glCheck();
+    device.forget_texture(get_internal_as<GL::GLTextureInternal>().m_id);
 }
 
 void Texture::set_data(Domain::PixelFormat format, int level, int w, int h, const void* data, size_t data_size)
@@ -41,12 +43,16 @@ void Texture::set_data(Domain::PixelFormat format, int level, int w, int h, cons
     GLenum gl_format = GL::texture_format(format);
     GLenum gl_type = GL::texture_format_type(format);
     GLenum gl_target = get_internal_as<GL::GLTextureInternal>().m_target;
+    DEBUG_ASSERT(gl_target == GL_TEXTURE_2D);
+
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glCheck();
-    if (GL::is_compressed(format))
+    if (GL::is_compressed(format)) {
+        ASSERT(data_size > 0);
         glCompressedTexImage2D(gl_target, level, gl_format, w, h, 0, data_size, data);
-    else
+    } else {
         glTexImage2D(gl_target, level, gl_internal_format, w, h, 0, gl_format, gl_type, data);
+    }
     glCheck();
     glTexParameteri(gl_target, GL_TEXTURE_MAX_LEVEL, level);
     glCheck();
@@ -73,6 +79,8 @@ void Texture::set_sub_data(
     auto& device = m_device.get_internal_as<GL::GLDeviceInternal>();
     device.bind_texture(0, *this);
     GLenum gl_target = get_internal_as<GL::GLTextureInternal>().m_target;
+    DEBUG_ASSERT(gl_target == GL_TEXTURE_2D);
+
     GLenum gl_format = GL::texture_format(format);
     GLenum gl_type   = GL::texture_format_type(format);
     if (unpack_row_length) {
@@ -85,6 +93,85 @@ void Texture::set_sub_data(
         glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
         glCheck();
     }
+}
+
+void Texture::set_layered_data(
+    const Domain::PixelFormat format,
+    const int level,
+    const int width,
+    const int height,
+    const int layer_count,
+    const void* data
+)
+{
+    DEBUG_ASSERT(!GL::is_compressed(format));
+
+    GL::GLDeviceInternal& device = m_device.get_internal_as<GL::GLDeviceInternal>();
+    device.bind_texture(0, *this);
+
+    const GLenum gl_internal_format = GL::texture_internal_format(format);
+    const GLenum gl_format          = GL::texture_format(format);
+    const GLenum gl_type            = GL::texture_format_type(format);
+    const GLenum gl_target          = get_internal_as<GL::GLTextureInternal>().m_target;
+    DEBUG_ASSERT(gl_target == GL_TEXTURE_2D_ARRAY);
+
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glCheck();
+    glTexImage3D(
+        gl_target,
+        level,
+        GLint(gl_internal_format),
+        width,
+        height,
+        layer_count,
+        0,
+        gl_format,
+        gl_type,
+        data
+    );
+    glCheck();
+    glTexParameteri(gl_target, GL_TEXTURE_MAX_LEVEL, level);
+    glCheck();
+
+    if (level == 0) {
+        m_width  = width;
+        m_height = height;
+    }
+}
+
+void Texture::set_layer_sub_data(
+    const Domain::PixelFormat format,
+    const int level,
+    const int offset_x,
+    const int offset_y,
+    const int layer,
+    const int width,
+    const int height,
+    const void* data
+)
+{
+    GL::GLDeviceInternal& device = m_device.get_internal_as<GL::GLDeviceInternal>();
+    device.bind_texture(0, *this);
+
+    const GLenum gl_target = get_internal_as<GL::GLTextureInternal>().m_target;
+    const GLenum gl_format = GL::texture_format(format);
+    const GLenum gl_type   = GL::texture_format_type(format);
+    DEBUG_ASSERT(gl_target == GL_TEXTURE_2D_ARRAY);
+
+    glTexSubImage3D(
+        gl_target,
+        level,
+        offset_x,
+        offset_y,
+        layer,
+        width,
+        height,
+        1,
+        gl_format,
+        gl_type,
+        data
+    );
+    glCheck();
 }
 
 void Texture::set_filtering(TextureMinFilter min_filter, TextureMagFilter mag_filter)
@@ -100,6 +187,10 @@ void Texture::set_filtering(TextureMinFilter min_filter, TextureMagFilter mag_fi
 
 void Texture::set_object_name(const std::string& object_name)
 {
+#if SLIC3R_OPENGL_ES
+    // glObjectLabel is not available in ES 3.0
+    (void)object_name;
+#else
     // glObjectLabel is OpenGL 4.3, OpenGL version @ Mac is 4.1
     if (glObjectLabel == nullptr)
         return;
@@ -120,6 +211,7 @@ void Texture::set_object_name(const std::string& object_name)
         object_name_gl.data()
     );
     glCheck();
+#endif
 }
 
 void Texture::set_wrap_s(TextureWrap wrap)
@@ -151,11 +243,16 @@ void Texture::set_wrap_r(TextureWrap wrap)
 
 void Texture::set_border_color(const std::array<float, 4>& color)
 {
+#if SLIC3R_OPENGL_ES
+    // GL_TEXTURE_BORDER_COLOR is not available in ES 3.0
+    (void)color;
+#else
     auto& device = m_device.get_internal_as<GL::GLDeviceInternal>();
     device.bind_texture(0, *this);
     GLenum gl_target = get_internal_as<GL::GLTextureInternal>().m_target;
     glTexParameterfv(gl_target, GL_TEXTURE_BORDER_COLOR, color.data());
     glCheck();
+#endif
 }
 
 } // namespace Slic3r::App::Render

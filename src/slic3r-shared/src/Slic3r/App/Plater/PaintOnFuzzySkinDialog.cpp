@@ -6,7 +6,7 @@
 #include "Slic3r/App/Yoga/Text.hpp"
 #include "Slic3r/App/Yoga/ToggleButton.hpp"
 #include "Slic3r/App/Yoga/Validator.hpp"
-#include "Slic3r/Biz/I18N/I18N.hpp"
+#include "Slic3r/Biz/I18N.hpp"
 
 using namespace Slic3r::App::Yoga;
 using namespace Slic3r::Biz;
@@ -21,6 +21,7 @@ PaintOnFuzzySkinDialog::Callbacks& PaintOnFuzzySkinDialog::callbacks()
 
 PaintOnFuzzySkinDialog::PaintOnFuzzySkinDialog() : GizmoWindow()
 {
+    set_object_name("PaintOnFuzzySkinDialog");
     content()->set_padding(20.f);
     content()->set_gap(2.f * gap_size());
 

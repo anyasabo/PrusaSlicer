@@ -12,6 +12,7 @@
 #include "Slic3r/Semver.hpp"
 #include "Slic3r/Domain/ProjectMetadata.hpp"
 #include "Slic3r/Domain/OnBeds.hpp"
+#include "Slic3r/Domain/Preset/Bundle.hpp"
 #include "Slic3r/Domain/PhysicalPrinterSelection.hpp"
 
 namespace Slic3r {
@@ -164,6 +165,7 @@ enum class Read3mfIssueType: unsigned short {
     project_volume_bad_id,
     project_volume_unknown_type,
     project_volume_config_issue,
+    project_volume_mirror_issue,
 
     project_source_unknown_property,
     project_source_offset_issue,
@@ -290,6 +292,7 @@ struct Loaded3MF {
 
     Domain::ProjectMetadata metadata;
     Domain::Model model;
+    Domain::Preset::VendorBundles vendor_bundles;
     std::string filepath_3mf;
     std::vector<Loaded3MF::ConfigContainerData> config_containers_data;
     Read3mfIssues issues_map;

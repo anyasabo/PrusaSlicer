@@ -8,7 +8,7 @@
 #include "Slic3r/App/Yoga/LayoutButton.hpp"
 #include "Slic3r/App/Yoga/ScrollArea.hpp"
 
-#include "Slic3r/Biz/I18N/I18N.hpp"
+#include "Slic3r/Biz/I18N.hpp"
 #include <fmt/format.h>
 
 #include <imgui_internal.h>
@@ -29,6 +29,7 @@ TextDialog::Callbacks& TextDialog::callbacks()
 
 TextDialog::TextDialog() : GizmoWindow()
 {
+    set_object_name("TextDialog");
     content()->set_gap(2.f * gap_size());
 
     m_editor = content()->emplace_back<InputTextField>();
@@ -60,6 +61,7 @@ TextDialog::TextDialog() : GizmoWindow()
         &m_font,
         _u8L("Revert font changes.")
     );
+    m_font->set_wheel_enabled(false);
     m_font->callbacks().selection_changed = [this](int index)
     {
         if (index < 0 || static_cast<size_t>(index) >= m_fonts.size())

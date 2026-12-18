@@ -1,27 +1,47 @@
 #include "Slic3r/App/ExportDestinationButton.hpp"
 
-#include "Slic3r/App/Yoga/ImGuiUtils.hpp"
-#include "Slic3r/App/Yoga/Menu.hpp"
-#include "Slic3r/App/Yoga/MenuItem.hpp"
-#include "Slic3r/Biz/I18N/I18N.hpp"
+#include "Slic3r/App/Yoga/Icon.hpp"
+#include "Slic3r/App/Yoga/Text.hpp"
+#include "Slic3r/App/ConnectServiceName.hpp"
+#include "Slic3r/Biz/I18N.hpp"
+#include "Slic3r/Biz/Network/ServiceConfig.hpp"
 
-#include <imgui_internal.h>
+#include <algorithm>
+
+using namespace Slic3r::App::Yoga;
 
 namespace Slic3r::App {
 
+using Biz::ExportDestination::ALL_EXPORT_DESTINATIONS;
 using Biz::ExportDestination::ExportDestination;
 
 namespace {
 
-std::string destination_label(ExportDestination destination)
+std::string connect_label(bool selectable)
+{
+    if (!selectable) {
+        // TRN Export destination: upload G-code to Prusa Connect, shown disabled while nobody is signed in.
+        return Biz::_u8L("Prusa Connect");
+    }
+    if (Biz::Network::ServiceConfig::instance().is_connect_local()) {
+        return connect_service_name();
+    }
+    // TRN Export destination: upload G-code to the Prusa Connect cloud service.
+    return Biz::_u8L("Prusa Connect (cloud)");
+}
+
+std::string destination_label(
+    const Biz::ExportDestination::ExportDestinationInteractor& interactor,
+    ExportDestination destination
+)
 {
     switch (destination) {
     // TRN Export destination: save G-code to a folder on this computer.
     case ExportDestination::LocalDrive: return Biz::_u8L("Local drive");
     // TRN Export destination: save G-code to a USB drive or SD card.
     case ExportDestination::RemovableDrive: return Biz::_u8L("Removable drive");
-    // TRN Export destination: send G-code through Prusa Connect.
-    case ExportDestination::Connect: return Biz::_u8L("Prusa Connect");
+    case ExportDestination::Connect:
+        return connect_label(interactor.can_select(destination));
     // TRN Export destination: upload G-code directly to the selected printer.
     case ExportDestination::PrintHost: return Biz::_u8L("Printer host");
     }
@@ -41,19 +61,18 @@ Render::Icon destination_icon(ExportDestination destination)
 
 } // namespace
 
-ExportDestinationButton::ExportDestinationButton(Biz::ExportDestination::ExportDestinationInteractor& interactor) :
-    Yoga::LayoutButton(destination_label(interactor.selected()), destination_icon(interactor.selected())),
+ExportDestinationButton::ExportDestinationButton(
+    Biz::ExportDestination::ExportDestinationInteractor& interactor
+) :
+    Yoga::ComboBox("ExportDestinationButton"),
     m_listener_scope(interactor, *this),
     m_interactor(interactor)
 {
-    m_menu = emplace_back<Yoga::Menu>("export_destination_menu", Yoga::Position::Left);
-    for (ExportDestination destination : Biz::ExportDestination::ALL_EXPORT_DESTINATIONS) {
-        Yoga::MenuItem* item = m_menu->append_item(destination_label(destination), destination_icon(destination));
-        item->callbacks().action = [this, destination]() { m_interactor.select(destination); };
-        m_menu_items.emplace_back(destination, item);
-    }
-
-    callbacks().action = [this]() { open_menu(); };
+    set_wheel_enabled(false);
+    set_item_factory([this](int index, bool) { return make_entry(index); });
+    callbacks().selection_changed = [this](int index)
+    { m_interactor.select(ALL_EXPORT_DESTINATIONS[index]); };
+    refresh();
 }
 
 void ExportDestinationButton::on_export_destination_changed()
@@ -63,43 +82,37 @@ void ExportDestinationButton::on_export_destination_changed()
 
 void ExportDestinationButton::refresh()
 {
-    set_label(destination_label(m_interactor.selected()));
-    set_icon(destination_icon(m_interactor.selected()));
+    m_items.clear();
+    for (ExportDestination destination : ALL_EXPORT_DESTINATIONS) {
+        m_items.push_back(destination_label(m_interactor, destination));
+    }
+    items_changed();
+
+    const auto selected = std::ranges::find(ALL_EXPORT_DESTINATIONS, m_interactor.selected());
+    set_current_index(static_cast<int>(selected - ALL_EXPORT_DESTINATIONS.begin()));
 }
 
-void ExportDestinationButton::render(const Yoga::Vec2f& pos, const Yoga::Vec2f& size)
+Yoga::ItemPtr ExportDestinationButton::make_entry(int index)
 {
-    Yoga::LayoutButton::render(pos, size);
+    const ExportDestination destination = ALL_EXPORT_DESTINATIONS[index];
 
-    ImDrawList* draw_list{ImGui::GetWindowDrawList()};
-    if (draw_list == nullptr) {
-        return;
-    }
-    // The same arrow as on a combo box (ImGui::BeginCombo) and on ColorDropdown.
-    const ImGuiStyle& style{GImGui->Style};
-    const float arrow_size{ImGui::GetFrameHeight()};
-    const ImRect bb{to_im(pos), to_im(pos + size)};
-    const float arrow_left{bb.Max.x - arrow_size};
-    if (arrow_left <= bb.Min.x) {
-        return;
-    }
-    const float height{GImGui->FontSize};
-    Yoga::YGRenderArrow(
-        draw_list,
-        ImVec2(arrow_left + style.FramePadding.x, bb.Min.y + (bb.GetHeight() - height) / 2.f),
-        ImVec2(arrow_size - 2.f * style.FramePadding.x, height),
-        ImGui::GetColorU32(hovered() ? ImGuiCol_Text : ImGuiCol_TextDisabled),
-        ImGuiDir_Down,
-        1.0f
-    );
-}
+    auto entry = std::make_unique<Yoga::Item>();
+    entry->set_flex_grow(1);
+    entry->set_align_items(YGAlignCenter);
+    entry->set_gap(6_fpx);
+    entry->set_enabled(m_interactor.can_select(destination));
 
-void ExportDestinationButton::open_menu()
-{
-    for (const auto& [destination, item] : m_menu_items) {
-        item->set_enabled(m_interactor.can_select(destination));
-    }
-    m_menu->open();
+    Yoga::Icon* icon = entry->emplace_back<Yoga::Icon>(destination_icon(destination));
+    icon->set_width(16_fpx);
+    icon->set_height(16_fpx);
+    icon->set_flex_shrink(0);
+
+    Yoga::Text* label =
+        entry->emplace_back<Yoga::Text>(destination_label(m_interactor, destination));
+    label->set_wrap_mode(Yoga::Text::WrapMode::WrapElide);
+    label->set_flex_grow(1);
+
+    return entry;
 }
 
 } // namespace Slic3r::App

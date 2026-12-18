@@ -49,6 +49,10 @@ set(SLIC3R_SHARED_FILES
         src/Slic3r/App/Plater/SimplifyGizmo.cpp
         include/Slic3r/App/Plater/SimplifyNotification.hpp
         src/Slic3r/App/Plater/SimplifyNotification.cpp
+        include/Slic3r/App/Plater/MeshErrorsNotification.hpp
+        src/Slic3r/App/Plater/MeshErrorsNotification.cpp
+        include/Slic3r/App/Plater/MeshErrorsOverlay.hpp
+        src/Slic3r/App/Plater/MeshErrorsOverlay.cpp
         include/Slic3r/App/Plater/SimplifyDialog.hpp
         src/Slic3r/App/Plater/SimplifyDialog.cpp
         include/Slic3r/App/Plater/ArrangeDialog.hpp
@@ -134,6 +138,8 @@ set(SLIC3R_SHARED_FILES
         include/Slic3r/App/Scene/EmbossCreate.hpp
         include/Slic3r/App/Plater/TextGizmo.hpp
         include/Slic3r/App/Plater/TextDialog.hpp
+        include/Slic3r/App/Plater/AlignmentButtons.hpp
+        src/Slic3r/App/Plater/AlignmentButtons.cpp
         include/Slic3r/App/Plater/SvgGizmo.hpp
         include/Slic3r/App/Plater/SvgDialog.hpp
 
@@ -187,6 +193,7 @@ set(SLIC3R_SHARED_FILES
 
         include/Slic3r/App/Preview/PreviewRenderModule.hpp
         src/Slic3r/App/Preview/PreviewRenderModule.cpp
+        include/Slic3r/App/Preview/IGCodeViewControl.hpp
         include/Slic3r/App/Preview/PreviewCameraGizmo.hpp
         include/Slic3r/App/Preview/PreviewScenePresenter.hpp
         src/Slic3r/App/Preview/PreviewScenePresenter.cpp
@@ -208,6 +215,12 @@ set(SLIC3R_SHARED_FILES
         src/Slic3r/App/CubeView.cpp
         include/Slic3r/App/SidebarBed.hpp
         src/Slic3r/App/SidebarBed.cpp
+        include/Slic3r/App/ExtruderListDialog.hpp
+        src/Slic3r/App/ExtruderListDialog.cpp
+        include/Slic3r/App/ExtruderListForm.hpp
+        src/Slic3r/App/ExtruderListForm.cpp
+        include/Slic3r/App/ExtruderMergeDialog.hpp
+        src/Slic3r/App/ExtruderMergeDialog.cpp
         include/Slic3r/App/SidebarPrint.hpp
         src/Slic3r/App/SidebarPrint.cpp
         include/Slic3r/App/SidebarObject.hpp
@@ -240,6 +253,8 @@ set(SLIC3R_SHARED_FILES
         src/Slic3r/App/PresetUpdater/PresetUpdaterStatusNotification.cpp
         include/Slic3r/App/PresetUpdater/PresetUpdaterInstallNotification.hpp
         src/Slic3r/App/PresetUpdater/PresetUpdaterInstallNotification.cpp
+        include/Slic3r/App/AppVersion/AppVersionNotifier.hpp
+        src/Slic3r/App/AppVersion/AppVersionNotifier.cpp
         include/Slic3r/App/PresetUpdater/PresetUpdaterProblemNotification.hpp
         src/Slic3r/App/PresetUpdater/PresetUpdaterProblemNotification.cpp
         include/Slic3r/App/PresetUpdater/PresetUpdaterController.hpp
@@ -272,6 +287,8 @@ set(SLIC3R_SHARED_FILES
         src/Slic3r/App/SidebarToolHeadRow.cpp
         include/Slic3r/App/PrinterNozzleRow.hpp
         src/Slic3r/App/PrinterNozzleRow.cpp
+        include/Slic3r/App/StatusIndicator.hpp
+        src/Slic3r/App/StatusIndicator.cpp
         include/Slic3r/App/Search.hpp
         src/Slic3r/App/Search.cpp
         include/Slic3r/App/OverrideItemRow.hpp
@@ -321,10 +338,11 @@ set(SLIC3R_SHARED_FILES
         src/Slic3r/App/SidebarStackLayout.cpp
         include/Slic3r/App/CurrentPresetLabel.hpp
         src/Slic3r/App/CurrentPresetLabel.cpp
+        include/Slic3r/App/UserPresetRemoval.hpp
+        src/Slic3r/App/UserPresetRemoval.cpp
         include/Slic3r/App/IConfigNavigable.hpp
         include/Slic3r/App/PrintMetadataSettings.hpp
         src/Slic3r/App/PrintMetadataSettings.cpp
-        include/Slic3r/App/ThemeTypes.hpp
         include/Slic3r/App/Theme.hpp
         src/Slic3r/App/Theme.cpp
         include/Slic3r/App/ExtruderIcon.hpp
@@ -343,11 +361,15 @@ set(SLIC3R_SHARED_FILES
         include/Slic3r/App/OpenBrowser.hpp
         include/Slic3r/App/PageEntryButton.hpp
         src/Slic3r/App/PageEntryButton.cpp
+        include/Slic3r/App/AbstractSettingsDialog.hpp
+        src/Slic3r/App/AbstractSettingsDialog.cpp
         src/Slic3r/App/ProjectButton.cpp
         include/Slic3r/App/ProjectButton.hpp
 
         include/Slic3r/App/Material/MaterialSettingsDialog.hpp
         src/Slic3r/App/Material/MaterialSettingsDialog.cpp
+        include/Slic3r/App/Material/MaterialSettingsButton.hpp
+        src/Slic3r/App/Material/MaterialSettingsButton.cpp
         src/Slic3r/App/Material/MaterialSelectionDialog.cpp
         include/Slic3r/App/Material/MaterialSelectionDialog.hpp
         include/Slic3r/App/Material/MaterialSelectionRow.hpp
@@ -381,6 +403,8 @@ set(SLIC3R_SHARED_FILES
         src/Slic3r/App/Config/ConfigItemComboBoxes.cpp
         include/Slic3r/App/Config/ConfigItemCheckBoxes.hpp
         src/Slic3r/App/Config/ConfigItemCheckBoxes.cpp
+        include/Slic3r/App/Config/ConfigItemLabels.hpp
+        src/Slic3r/App/Config/ConfigItemLabels.cpp
         include/Slic3r/App/Config/ConfigItemControl.hpp
         src/Slic3r/App/Config/ConfigItemControl.cpp
         include/Slic3r/App/Config/ObservableOverrideCategorizer.hpp
@@ -450,6 +474,7 @@ set(SLIC3R_SHARED_FILES
         src/Slic3r/App/ThumbnailStoreUpdater.cpp
         
         include/Slic3r/App/Browser/BrowserLogicCommand.hpp
+        include/Slic3r/App/Browser/BrowserCookie.hpp
         include/Slic3r/App/Browser/AbstractBrowserLogicCommandHandler.hpp
         include/Slic3r/App/Browser/AbstractBrowserLogic.hpp
         include/Slic3r/App/Browser/AbstractUploadBrowserLogic.hpp
@@ -459,12 +484,29 @@ set(SLIC3R_SHARED_FILES
         src/Slic3r/App/Browser/BrowserLogicConnectSelect.cpp
         include/Slic3r/App/Browser/AbstractConnectRequestHandler.hpp
         src/Slic3r/App/Browser/AbstractConnectRequestHandler.cpp
+        src/Slic3r/App/Browser/BrowserCookie.cpp
+        include/Slic3r/App/Browser/ConnectPageAuth.hpp
+        src/Slic3r/App/Browser/ConnectPageAuth.cpp
+        include/Slic3r/App/Browser/ConnectNavigationLock.hpp
+        src/Slic3r/App/Browser/ConnectNavigationLock.cpp
+        include/Slic3r/App/Browser/AbstractConnectPageLogic.hpp
+        src/Slic3r/App/Browser/AbstractConnectPageLogic.cpp
+        include/Slic3r/App/Browser/WebNotification.hpp
+        src/Slic3r/App/Browser/WebNotification.cpp
         include/Slic3r/App/Browser/BrowserLogicConnectPage.hpp
         src/Slic3r/App/Browser/BrowserLogicConnectPage.cpp
+        include/Slic3r/App/Browser/BrowserLogicConnectLocalPage.hpp
+        src/Slic3r/App/Browser/BrowserLogicConnectLocalPage.cpp
+        include/Slic3r/App/Browser/ConnectServiceSwitch.hpp
+        src/Slic3r/App/Browser/ConnectServiceSwitch.cpp
         include/Slic3r/App/Browser/BrowserLogicPrintables.hpp
         src/Slic3r/App/Browser/BrowserLogicPrintables.cpp
         include/Slic3r/App/Browser/BrowserLogicLogInRedirect.hpp
         src/Slic3r/App/Browser/BrowserLogicLogInRedirect.cpp
+        include/Slic3r/App/Browser/BrowserLogicConnectLocalLogIn.hpp
+        src/Slic3r/App/Browser/BrowserLogicConnectLocalLogIn.cpp
+        include/Slic3r/App/Browser/ConnectLocalSetupLogic.hpp
+        src/Slic3r/App/Browser/ConnectLocalSetupLogic.cpp
         include/Slic3r/App/Browser/BrowserLogicPrintablesToConnect.hpp
         src/Slic3r/App/Browser/BrowserLogicPrintablesToConnect.cpp
         include/Slic3r/App/Browser/BrowserLogicPhysicalPrinter.hpp
@@ -536,6 +578,7 @@ set(SLIC3R_SHARED_FILES
         src/Slic3r/App/Scene/GeometryDataFactory.cpp
         include/Slic3r/App/Scene/ISceneProvider.hpp
         include/Slic3r/App/Scene/IProjectSceneProvider.hpp
+        include/Slic3r/App/Scene/IViewControl.hpp
         include/Slic3r/App/Scene/ScenePresenterProjectContext.hpp
         src/Slic3r/App/Scene/ScenePresenterProjectContext.cpp
         include/Slic3r/App/Scene/ScenePresenterBase.hpp
@@ -596,11 +639,11 @@ set(SLIC3R_SHARED_FILES
         src/Slic3r/App/Wildcards.cpp
 
         include/Slic3r/Biz/IMessageDialogProvider.hpp
+        include/Slic3r/Biz/MainThreadDialogProvider.hpp
+        src/Slic3r/Biz/MainThreadDialogProvider.cpp
 
         src/Slic3r/Biz/I18N/LanguageInfo.cpp
         include/Slic3r/Biz/I18N/LanguageInfo.hpp
-        src/Slic3r/Biz/I18N/I18N.cpp
-        include/Slic3r/Biz/I18N/I18N.hpp
         src/Slic3r/Biz/I18N/Translation.cpp
         include/Slic3r/Biz/I18N/Translation.hpp
         src/Slic3r/App/Localization.cpp
@@ -617,119 +660,8 @@ set(SLIC3R_SHARED_FILES
         src/Slic3r/App/OpenFiles/OpenFilesDialog.cpp
         include/Slic3r/App/IMsgBoxProvider.hpp
 
-        include/Slic3r/App/Yoga/Namespace.hpp
-        src/Slic3r/App/Yoga/Namespace.cpp
-        include/Slic3r/App/Yoga/WindowParams.hpp
-        include/Slic3r/App/Yoga/Item.hpp
-        src/Slic3r/App/Yoga/Item.cpp
-        src/Slic3r/App/Yoga/Item_debug.cpp
-        include/Slic3r/App/Yoga/Object.hpp
-        src/Slic3r/App/Yoga/Object.cpp
-        src/Slic3r/App/Yoga/Window.cpp
-        include/Slic3r/App/Yoga/Window.hpp
-        include/Slic3r/App/Yoga/LambdaItem.hpp
-        src/Slic3r/App/Yoga/LambdaItem.cpp
-        include/Slic3r/App/Yoga/LambdaWindow.hpp
-        src/Slic3r/App/Yoga/LambdaWindow.cpp
-        include/Slic3r/App/Yoga/AbstractButton.hpp
-        src/Slic3r/App/Yoga/AbstractButton.cpp
-        include/Slic3r/App/Yoga/RectangleButton.hpp
-        src/Slic3r/App/Yoga/RectangleButton.cpp
-        include/Slic3r/App/Yoga/LayoutButton.hpp
-        src/Slic3r/App/Yoga/LayoutButton.cpp
-        include/Slic3r/App/Yoga/CircleBorderedButton.hpp
-        src/Slic3r/App/Yoga/CircleBorderedButton.cpp
-        include/Slic3r/App/Yoga/Tooltip.hpp
-        src/Slic3r/App/Yoga/Tooltip.cpp
-        include/Slic3r/App/Yoga/Rectangle.hpp
-        src/Slic3r/App/Yoga/Rectangle.cpp
-        include/Slic3r/App/Yoga/Text.hpp
-        include/Slic3r/App/Yoga/Icon.hpp
-        src/Slic3r/App/Yoga/Icon.cpp
-        src/Slic3r/App/Yoga/Text.cpp
-        include/Slic3r/App/Yoga/Dialog.hpp
-        src/Slic3r/App/Yoga/Dialog.cpp
-        src/Slic3r/App/Yoga/Separator.cpp
-        include/Slic3r/App/Yoga/Separator.hpp
-        include/Slic3r/App/Yoga/StrikethroughText.hpp
-        src/Slic3r/App/Yoga/StrikethroughText.cpp
-        src/Slic3r/App/Yoga/Oval.cpp
-        include/Slic3r/App/Yoga/Oval.hpp
-        src/Slic3r/App/Yoga/Circle.cpp
-        include/Slic3r/App/Yoga/Circle.hpp
-        src/Slic3r/App/Yoga/MulticolorCircle.cpp
-        include/Slic3r/App/Yoga/MulticolorCircle.hpp
-        src/Slic3r/App/Yoga/Toggler.cpp
-        include/Slic3r/App/Yoga/Toggler.hpp
-        src/Slic3r/App/Yoga/ToggleButton.cpp
-        include/Slic3r/App/Yoga/ToggleButton.hpp
-        src/Slic3r/App/Yoga/Slider.cpp
-        include/Slic3r/App/Yoga/Slider.hpp
-        src/Slic3r/App/Yoga/ProgressBar.cpp
-        include/Slic3r/App/Yoga/ProgressBar.hpp
-        src/Slic3r/App/Yoga/SliderWithInput.cpp
-        include/Slic3r/App/Yoga/SliderWithInput.hpp
-        src/Slic3r/App/Yoga/RadioButton.cpp
-        include/Slic3r/App/Yoga/RadioButton.hpp
-        src/Slic3r/App/Yoga/MenuItem.cpp
-        include/Slic3r/App/Yoga/MenuItem.hpp
-        src/Slic3r/App/Yoga/Menu.cpp
-        include/Slic3r/App/Yoga/Menu.hpp
-        src/Slic3r/App/Yoga/MaterialSettingsButton.cpp
-        include/Slic3r/App/Yoga/MaterialSettingsButton.hpp
-        include/Slic3r/App/Yoga/ButtonGroup.hpp
-        src/Slic3r/App/Yoga/ButtonGroup.cpp
-        include/Slic3r/App/Yoga/ListView.hpp
-        include/Slic3r/App/Yoga/ScrollArea.hpp
-        src/Slic3r/App/Yoga/ScrollArea.cpp
-        include/Slic3r/App/Yoga/InputText.hpp
-        src/Slic3r/App/Yoga/InputText.cpp
-        src/Slic3r/App/Yoga/InputTextField.cpp
-        include/Slic3r/App/Yoga/InputTextField.hpp
-        include/Slic3r/App/Yoga/ImGuiUtils.hpp
-        src/Slic3r/App/Yoga/ImGuiUtils.cpp
-        include/Slic3r/App/Yoga/SpinButton.hpp
-        src/Slic3r/App/Yoga/SpinButton.cpp
-        include/Slic3r/App/Yoga/InputTextWithSpin.hpp
-        src/Slic3r/App/Yoga/InputTextWithSpin.cpp
-        include/Slic3r/App/Yoga/Validator.hpp
-        src/Slic3r/App/Yoga/Validator.cpp
-        include/Slic3r/App/Yoga/ComboBox.hpp
-        src/Slic3r/App/Yoga/ComboBox.cpp
-        include/Slic3r/App/Yoga/ItemEvents.hpp
-        src/Slic3r/App/Yoga/ItemEvents.cpp
-        include/Slic3r/App/Yoga/RootItem.hpp
-        src/Slic3r/App/Yoga/RootItem.cpp
-        include/Slic3r/App/Yoga/StackLayout.hpp
-        src/Slic3r/App/Yoga/StackLayout.cpp
-        include/Slic3r/App/Yoga/Popup.hpp
-        src/Slic3r/App/Yoga/Popup.cpp
-        include/Slic3r/App/Yoga/AlignmentButtons.hpp
-        src/Slic3r/App/Yoga/AlignmentButtons.cpp
-        include/Slic3r/App/Yoga/AbstractSettingsDialog.hpp
-        src/Slic3r/App/Yoga/AbstractSettingsDialog.cpp
-        include/Slic3r/App/Yoga/RevertableControl.hpp
-        src/Slic3r/App/Yoga/RevertableControl.cpp
-        include/Slic3r/App/Yoga/ComboBoxListView.hpp
-        include/Slic3r/App/Yoga/ComboBoxListViewSelection.hpp
-        include/Slic3r/App/Yoga/SegmentedControl.hpp
-        src/Slic3r/App/Yoga/SegmentedControl.cpp
-        include/Slic3r/App/Yoga/ContextPopup.hpp
-        src/Slic3r/App/Yoga/ContextPopup.cpp
-        include/Slic3r/App/Yoga/SplitLayout.hpp
-        src/Slic3r/App/Yoga/SplitLayout.cpp
-        include/Slic3r/App/Yoga/CollapsibleWindow.hpp
-        src/Slic3r/App/Yoga/CollapsibleWindow.cpp
-        include/Slic3r/App/Yoga/ColorPicker.hpp
-        src/Slic3r/App/Yoga/ColorPicker.cpp
-        include/Slic3r/App/Yoga/ColorPickerButton.hpp
-        src/Slic3r/App/Yoga/ColorPickerButton.cpp
-        include/Slic3r/App/Yoga/TwoColorRing.hpp
-        src/Slic3r/App/Yoga/TwoColorRing.cpp
-        include/Slic3r/App/Yoga/DataObserverItem.hpp
         include/Slic3r/App/ColorDropdown.hpp
         src/Slic3r/App/ColorDropdown.cpp
-        include/Slic3r/App/Yoga/DnDPayload.hpp
 
         include/Slic3r/App/ToolBar/ToolBar.hpp
         src/Slic3r/App/ToolBar/ToolBar.cpp
@@ -742,8 +674,6 @@ set(SLIC3R_SHARED_FILES
         include/Slic3r/App/Imgui/DoubleSlider.hpp
         src/Slic3r/App/Imgui/RulerForDoubleSlider.cpp
         include/Slic3r/App/Imgui/RulerForDoubleSlider.hpp
-        src/Slic3r/App/Imgui/ImguiExtension.cpp
-        include/Slic3r/App/Imgui/ImguiExtension.hpp
         src/Slic3r/App/Imgui/NavigationCube.cpp
         include/Slic3r/App/Imgui/NavigationCube.hpp
 
@@ -794,6 +724,11 @@ set(SLIC3R_SHARED_FILES
         src/Slic3r/App/CommandBindingManager.cpp
         include/Slic3r/App/CrashedProjectsDialog.hpp
         src/Slic3r/App/CrashedProjectsDialog.cpp
+        include/Slic3r/App/AboutDialog.hpp
+        src/Slic3r/App/AboutDialog.cpp
+        src/Slic3r/App/LibraryCopyrights.hpp
+        include/Slic3r/App/LoadingProgressDialog.hpp
+        src/Slic3r/App/LoadingProgressDialog.cpp
         include/Slic3r/App/ProjectSaver.hpp
         src/Slic3r/App/ProjectSaver.cpp
         include/Slic3r/App/ModalDialog.hpp
@@ -824,10 +759,6 @@ set(SLIC3R_SHARED_FILES
         include/Slic3r/Biz/ObservableDynamicPrintConfig.hpp
         include/Slic3r/Biz/Observable.hpp
         include/Slic3r/Biz/Plater/ConfigViewModel.hpp
-        include/Slic3r/Biz/IObservableList.hpp
-        include/Slic3r/Biz/ObservableList.hpp
-        include/Slic3r/Biz/IListObserver.hpp
-        include/Slic3r/Biz/DataObserver.hpp
         include/Slic3r/Biz/EffectiveValueStatus.hpp
         src/Slic3r/Biz/EffectiveValueStatus.cpp
         include/Slic3r/Biz/ConfigBoxObservableList.hpp
@@ -838,10 +769,12 @@ set(SLIC3R_SHARED_FILES
         src/Slic3r/Biz/ConfigBoxInteractor.cpp
         include/Slic3r/Biz/ObservableListSortFilter.hpp
         include/Slic3r/Biz/ObservableListTransformer.hpp
-        include/Slic3r/Biz/BatchObservableList.hpp
-        include/Slic3r/Biz/ObservableListWithSelection.hpp
         src/Slic3r/Biz/Utils/CopyFile.cpp
         include/Slic3r/Biz/Utils/CopyFile.hpp
+        src/Slic3r/Biz/Utils/PathComponent.cpp
+        include/Slic3r/Biz/Utils/PathComponent.hpp
+        src/Slic3r/Biz/Utils/LocalPath.cpp
+        include/Slic3r/Biz/Utils/LocalPath.hpp
         include/Slic3r/Biz/ObjectSettingsInteractor.hpp
         src/Slic3r/Biz/ObjectSettingsInteractor.cpp
         include/Slic3r/Biz/ObjectSettingsObservableList.hpp
@@ -850,6 +783,8 @@ set(SLIC3R_SHARED_FILES
         src/Slic3r/Biz/OverridableConfigBoxObservableList.cpp
         include/Slic3r/Biz/OverridableConfigBoxInteractor.hpp
         src/Slic3r/Biz/OverridableConfigBoxInteractor.cpp
+        include/Slic3r/Biz/JsonForScript.hpp
+        include/Slic3r/Biz/Lifetime.hpp
         include/Slic3r/Biz/MiniZErrorTranslation.hpp
         src/Slic3r/Biz/MiniZErrorTranslation.cpp
 
@@ -868,6 +803,8 @@ set(SLIC3R_SHARED_FILES
         src/Slic3r/Biz/Scene/SceneInteractor.cpp
         include/Slic3r/Biz/Scene/MeshRepairJob.hpp
         src/Slic3r/Biz/Scene/MeshRepairJob.cpp
+        include/Slic3r/Biz/Scene/MeshErrors.hpp
+        src/Slic3r/Biz/Scene/MeshErrors.cpp
         include/Slic3r/Biz/Scene/Selection.hpp
         src/Slic3r/Biz/Scene/Selection.cpp
         include/Slic3r/Biz/Scene/SceneInteractorProjectContext.hpp
@@ -886,6 +823,8 @@ set(SLIC3R_SHARED_FILES
         include/Slic3r/Biz/Preset/IMacroOverridesChangedListener.hpp
         include/Slic3r/Biz/Preset/IConfigInteractor.hpp
         include/Slic3r/Biz/Preset/IPresetVisualGetter.hpp
+        include/Slic3r/Biz/Preset/IMatDbLinkChecker.hpp
+        include/Slic3r/Biz/Preset/IPrinterChangeAdapter.hpp
         src/Slic3r/Biz/Preset/PresetInteractor.cpp
         include/Slic3r/Biz/Preset/PresetInteractor.hpp
         include/Slic3r/Biz/Preset/PresetInteractorProjectContext.hpp
@@ -894,11 +833,14 @@ set(SLIC3R_SHARED_FILES
         src/Slic3r/Biz/Preset/PresetInteractorConfigContainerContext.cpp
         include/Slic3r/Biz/Preset/PresetSelectionCheck.hpp
         src/Slic3r/Biz/Preset/PresetSelectionCheck.cpp
+        include/Slic3r/Biz/Preset/PresetSelectionConfig.hpp
+        src/Slic3r/Biz/Preset/PresetSelectionConfig.cpp
         include/Slic3r/Biz/Preset/PrinterPresetSelector.hpp
         src/Slic3r/Biz/Preset/PrinterPresetSelector.cpp
         include/Slic3r/Biz/Preset/IPrinterPresetSelectorListener.hpp
         include/Slic3r/Biz/Preset/PresetSelectionNames.hpp
         include/Slic3r/Biz/Preset/PresetDiffOperation.hpp
+        include/Slic3r/Biz/Preset/PreferredMaterialTypes.hpp
         include/Slic3r/Biz/Preset/IPresetDialogManager.hpp
         include/Slic3r/Biz/Preset/NameValidator.hpp
         src/Slic3r/Biz/Preset/NameValidator.cpp
@@ -925,6 +867,8 @@ set(SLIC3R_SHARED_FILES
         src/Slic3r/Biz/Preset/IO/BundleLoader.cpp
         include/Slic3r/Biz/Preset/IO/HwConfigConnectJson.hpp
         src/Slic3r/Biz/Preset/IO/HwConfigConnectJson.cpp
+        include/Slic3r/Biz/Preset/IO/PresetSelectionState.hpp
+        src/Slic3r/Biz/Preset/IO/PresetSelectionState.cpp
         include/Slic3r/Biz/Preset/HwBundleEvaluator.hpp
         src/Slic3r/Biz/Preset/HwBundleEvaluator.cpp
         include/Slic3r/Biz/CerealUtils.hpp
@@ -937,6 +881,7 @@ set(SLIC3R_SHARED_FILES
 
         include/Slic3r/Biz/PrintModeInteractor.hpp
         src/Slic3r/Biz/PrintModeInteractor.cpp
+        include/Slic3r/Biz/Preset/PresetEvalException.hpp
         include/Slic3r/Biz/Preset/PresetEvaluator.hpp
         src/Slic3r/Biz/Preset/PresetEvaluator.cpp
         src/Slic3r/Biz/Preset/PresetCollectionEvaluator.hpp
@@ -960,13 +905,9 @@ set(SLIC3R_SHARED_FILES
         src/Slic3r/Biz/ObjectList/InstanceObservableList.cpp
         include/Slic3r/Biz/ObjectList/ObjectListInteractor.hpp
         src/Slic3r/Biz/ObjectList/ObjectListInteractor.cpp
+        include/Slic3r/Biz/ObjectList/ObjectListSelection.hpp
+        src/Slic3r/Biz/ObjectList/ObjectListSelection.cpp
 
-        include/Slic3r/Biz/Expr/Parser.hpp
-        src/Slic3r/Biz/Expr/Parser.cpp
-        include/Slic3r/Biz/Expr/Eval.hpp
-        src/Slic3r/Biz/Expr/Eval.cpp
-        include/Slic3r/Biz/Expr/Simplify.hpp
-        src/Slic3r/Biz/Expr/Simplify.cpp
 
         include/Slic3r/Biz/IProjectsChangedListener.hpp
         include/Slic3r/Biz/ISelectedBedInstanceChangedListener.hpp
@@ -1011,6 +952,7 @@ set(SLIC3R_SHARED_FILES
 
         include/Slic3r/Biz/ResultExport/ResultExportInteractor.hpp
         include/Slic3r/Biz/ResultExport/IResultExportBinarizeListener.hpp
+        include/Slic3r/Biz/ResultExport/IResultExportListener.hpp
         include/Slic3r/Biz/ResultExport/ResultExportDataFinalizer.hpp
         include/Slic3r/Biz/ResultExport/SLA/SL1.hpp
         include/Slic3r/Biz/ResultExport/SLA/Zipper.hpp
@@ -1028,6 +970,7 @@ set(SLIC3R_SHARED_FILES
         include/Slic3r/Biz/PrintHost/PrintHostPrusaLink.hpp
         include/Slic3r/Biz/PrintHost/PrintHostPrusaLinkStorage.hpp
         include/Slic3r/Biz/PrintHost/PrintHostPrusaConnect.hpp
+        include/Slic3r/Biz/PrintHost/PrintHostPrusaConnectLocal.hpp
         include/Slic3r/Biz/PrintHost/PrintHostSL1Host.hpp
         include/Slic3r/Biz/PrintHost/PrintHostMoonraker.hpp
         include/Slic3r/Biz/PrintHost/PrintHostDuet.hpp
@@ -1044,6 +987,7 @@ set(SLIC3R_SHARED_FILES
         src/Slic3r/Biz/PrintHost/PrintHostPrusaLink.cpp
         src/Slic3r/Biz/PrintHost/PrintHostPrusaLinkStorage.cpp
         src/Slic3r/Biz/PrintHost/PrintHostPrusaConnect.cpp
+        src/Slic3r/Biz/PrintHost/PrintHostPrusaConnectLocal.cpp
         src/Slic3r/Biz/PrintHost/PrintHostSL1Host.cpp
         src/Slic3r/Biz/PrintHost/PrintHostMoonraker.cpp
         src/Slic3r/Biz/PrintHost/PrintHostDuet.cpp
@@ -1078,9 +1022,16 @@ set(SLIC3R_SHARED_FILES
         include/Slic3r/Biz/Network/IHttp.hpp
         include/Slic3r/Biz/Network/HttpFactory.hpp
         include/Slic3r/Biz/Network/HttpCurl.hpp
+        include/Slic3r/Biz/ConnectLocal/ConnectLocalDiscovery.hpp
+        src/Slic3r/Biz/ConnectLocal/ConnectLocalDiscovery.cpp
         include/Slic3r/Biz/Network/Bonjour.hpp
         include/Slic3r/Biz/Network/TCPConsole.hpp
         include/Slic3r/Biz/Network/ServiceConfig.hpp
+        include/Slic3r/Biz/Network/ServerTrust.hpp
+        include/Slic3r/Biz/Network/ServerTrustProbe.hpp
+        include/Slic3r/Biz/Network/ServerTrustStore.hpp
+        include/Slic3r/Biz/Network/Tls.hpp
+        include/Slic3r/Biz/Network/Url.hpp
         include/Slic3r/Biz/Network/Jwt.hpp
         include/Slic3r/Biz/Network/MqttSubscriber.hpp
         src/Slic3r/Biz/Network/IHttp.cpp
@@ -1088,6 +1039,11 @@ set(SLIC3R_SHARED_FILES
         src/Slic3r/Biz/Network/Bonjour.cpp
         src/Slic3r/Biz/Network/TCPConsole.cpp
         src/Slic3r/Biz/Network/ServiceConfig.cpp
+        src/Slic3r/Biz/Network/ServerTrust.cpp
+        src/Slic3r/Biz/Network/ServerTrustProbe.cpp
+        src/Slic3r/Biz/Network/ServerTrustStore.cpp
+        src/Slic3r/Biz/Network/Tls.cpp
+        src/Slic3r/Biz/Network/Url.cpp
         src/Slic3r/Biz/Network/Jwt.cpp
         src/Slic3r/Biz/Network/HttpCurlFactory.cpp
         src/Slic3r/Biz/Network/MqttSubscriber.cpp
@@ -1100,17 +1056,22 @@ set(SLIC3R_SHARED_FILES
         src/Slic3r/Biz/SLAObjectRequest.cpp
 
         include/Slic3r/Biz/UserAccount/IUserAccountListener.hpp
+        include/Slic3r/Biz/UserAccount/IPairingCommunication.hpp
         include/Slic3r/Biz/UserAccount/IUserAccountSessionListener.hpp
         include/Slic3r/Biz/UserAccount/IUserAccountActionCallbacks.hpp
         include/Slic3r/Biz/UserAccount/UserAccountInteractor.hpp
         include/Slic3r/Biz/UserAccount/IUserAccountCommunication.hpp
         include/Slic3r/Biz/UserAccount/UserAccountCommunication.hpp
         include/Slic3r/Biz/UserAccount/UserAccountCommunicationDummy.hpp
+        include/Slic3r/Biz/UserAccount/UserAccountCommunicationPairing.hpp
+        include/Slic3r/Biz/UserAccount/UserAccountPairing.hpp
+        include/Slic3r/Biz/UserAccount/UserAccountBackgroundWorker.hpp
         include/Slic3r/Biz/UserAccount/UserAccountSession.hpp
         include/Slic3r/Biz/UserAccount/UserAccountSessionDispatchBase.hpp
         include/Slic3r/Biz/UserAccount/UserAccountAction.hpp
         include/Slic3r/Biz/UserAccount/UserAccountActionStore.hpp
         include/Slic3r/Biz/UserAccount/UserAccountActionData.hpp
+        include/Slic3r/Biz/UserAccount/UserAccountCommunicationBase.hpp
         include/Slic3r/Biz/UserAccount/UserAccountCommunicationTokenBase.hpp
         include/Slic3r/Biz/UserAccount/UserAccountTokenStore.hpp
         include/Slic3r/Biz/UserAccount/UserAccountTokenLog.hpp
@@ -1118,9 +1079,12 @@ set(SLIC3R_SHARED_FILES
         include/Slic3r/Biz/UserAccount/ConnectUtils.hpp
         src/Slic3r/Biz/UserAccount/UserAccountInteractor.cpp
         src/Slic3r/Biz/UserAccount/UserAccountCommunication.cpp
+        src/Slic3r/Biz/UserAccount/UserAccountCommunicationPairing.cpp
+        src/Slic3r/Biz/UserAccount/UserAccountPairing.cpp
         src/Slic3r/Biz/UserAccount/UserAccountSession.cpp
         src/Slic3r/Biz/UserAccount/UserAccountSessionDispatchBase.cpp
         src/Slic3r/Biz/UserAccount/UserAccountAction.cpp
+        src/Slic3r/Biz/UserAccount/UserAccountCommunicationBase.cpp
         src/Slic3r/Biz/UserAccount/UserAccountCommunicationTokenBase.cpp
         src/Slic3r/Biz/UserAccount/UserAccountTokenStore.cpp
         src/Slic3r/Biz/UserAccount/UserAccountCodeChallengeGenerator.cpp
@@ -1129,15 +1093,22 @@ set(SLIC3R_SHARED_FILES
         include/Slic3r/Biz/Connect/IConnectHandlerListener.hpp
         include/Slic3r/Biz/Connect/ConnectMessageHandler.hpp
         src/Slic3r/Biz/Connect/ConnectMessageHandler.cpp
+        include/Slic3r/Biz/Connect/ConnectFileDownloadRequest.hpp
+        src/Slic3r/Biz/Connect/ConnectFileDownloadRequest.cpp
 
         include/Slic3r/Biz/ConnectPrinter/ConnectPrinter.hpp
         src/Slic3r/Biz/ConnectPrinter/ConnectPrinter.cpp
         include/Slic3r/Biz/ConnectPrinter/ConnectPrinterService.hpp
         src/Slic3r/Biz/ConnectPrinter/ConnectPrinterService.cpp
+        include/Slic3r/Biz/ConnectPrinter/ConnectPrinterUpdates.hpp
+        src/Slic3r/Biz/ConnectPrinter/ConnectPrinterUpdates.cpp
         include/Slic3r/Biz/ConnectPrinter/ConnectFavoriteMaterials.hpp
         src/Slic3r/Biz/ConnectPrinter/ConnectFavoriteMaterials.cpp
         include/Slic3r/Biz/ConnectPrinter/ConnectFavoriteMaterialService.hpp
         src/Slic3r/Biz/ConnectPrinter/ConnectFavoriteMaterialService.cpp
+
+        include/Slic3r/Biz/AppVersion/AppVersionCheck.hpp
+        src/Slic3r/Biz/AppVersion/AppVersionCheck.cpp
 
         include/Slic3r/Biz/SHA256.hpp
 
@@ -1187,6 +1158,7 @@ set(SLIC3R_SHARED_FILES
         include/Slic3r/Biz/Format/Metadata.hpp
         include/Slic3r/Biz/Format/ProjectFileConstants.hpp
         include/Slic3r/Biz/Format/ResultLoad3mf.hpp
+        include/Slic3r/Biz/Format/Store3mfException.hpp
         src/Slic3r/Biz/Format/3mf.cpp
         #src / Slic3r / Biz / Format / 3mf / BuildTicket.cpp
         #src / Slic3r / Biz / Format / 3mf / BuildTicket.hpp
@@ -1205,6 +1177,7 @@ set(SLIC3R_SHARED_FILES
         include/Slic3r/Biz/FileLoadingLogic.hpp
         src/Slic3r/Biz/FileLoadingLogic.cpp
         include/Slic3r/Biz/FileOpen/ArchiveEntry.hpp
+        include/Slic3r/Biz/FileOpen/FileLoadJob.hpp
         include/Slic3r/Biz/FileOpen/FileOpeningInteractor.hpp
         src/Slic3r/Biz/FileOpen/FileOpeningInteractor.cpp
         include/Slic3r/Biz/MeshExportLogic.hpp
@@ -1226,8 +1199,9 @@ set(SLIC3R_SHARED_FILES
         src/Slic3r/Biz/ArrangeInteractor.cpp
         include/Slic3r/Biz/ClipboardInteractor.hpp
         src/Slic3r/Biz/ClipboardInteractor.cpp
-        include/Slic3r/Biz/VirtualExtruderInteractor.hpp
-        src/Slic3r/Biz/VirtualExtruderInteractor.cpp
+        include/Slic3r/Biz/ExtruderInteractor.hpp
+        src/Slic3r/Biz/ExtruderInteractor.cpp
+        include/Slic3r/Biz/ExtruderUsage.hpp
 
         include/Slic3r/Biz/IMdb.hpp
         include/Slic3r/Biz/IColorsChangedListener.hpp
@@ -1266,6 +1240,12 @@ set(SLIC3R_SHARED_FILES
 
         include/Slic3r/App/AppConfig.hpp
         src/Slic3r/App/AppConfig.cpp
+        include/Slic3r/App/ConnectLocalTrust.hpp
+        src/Slic3r/App/ConnectLocalTrust.cpp
+        include/Slic3r/App/ConnectServiceName.hpp
+        src/Slic3r/App/ConnectServiceName.cpp
+        include/Slic3r/App/AccountServiceSwitcher.hpp
+        src/Slic3r/App/AccountServiceSwitcher.cpp
         include/Slic3r/App/AppConfigInteractor.hpp
         src/Slic3r/App/AppConfigInteractor.cpp
         include/Slic3r/App/IAppConfigChangedListener.hpp
@@ -1364,7 +1344,61 @@ set(SLIC3R_SHARED_FILES
         include/Slic3r/App/Lua/IPluginInstallationListener.hpp
         include/Slic3r/App/Lua/MarketplaceClient.hpp
         src/Slic3r/App/Lua/MarketplaceClient.cpp
-    
+        include/Slic3r/App/Mcp/IModifyingToolPolicy.hpp
+        include/Slic3r/App/Mcp/ModifyingToolPolicy.hpp
+        src/Slic3r/App/Mcp/ModifyingToolPolicy.cpp
+        include/Slic3r/App/Mcp/MainThreadToolExecutor.hpp
+        src/Slic3r/App/Mcp/MainThreadToolExecutor.cpp
+        include/Slic3r/App/Mcp/McpServerController.hpp
+        src/Slic3r/App/Mcp/McpServerController.cpp
+        include/Slic3r/App/Mcp/McpServerStatus.hpp
+        src/Slic3r/App/Mcp/McpServerStatus.cpp
+        include/Slic3r/App/Mcp/McpServerStatusText.hpp
+        src/Slic3r/App/Mcp/McpServerStatusText.cpp
+        include/Slic3r/App/Mcp/McpClientConfiguration.hpp
+        src/Slic3r/App/Mcp/McpClientConfiguration.cpp
+        include/Slic3r/App/Mcp/McpServerStatusNotification.hpp
+        src/Slic3r/App/Mcp/McpServerStatusNotification.cpp
+        include/Slic3r/App/Mcp/McpServerFooter.hpp
+        src/Slic3r/App/Mcp/McpServerFooter.cpp
+        include/Slic3r/App/Mcp/McpServerKeyStore.hpp
+        src/Slic3r/App/Mcp/McpServerKeyStore.cpp
+        include/Slic3r/App/Mcp/StateToolGroup.hpp
+        src/Slic3r/App/Mcp/StateToolGroup.cpp
+        include/Slic3r/App/Mcp/SceneToolGroup.hpp
+        src/Slic3r/App/Mcp/SceneToolGroup.cpp
+        src/Slic3r/App/Mcp/ToolJsonUtils.hpp
+        src/Slic3r/App/Mcp/ToolJsonUtils.cpp
+        include/Slic3r/App/Mcp/SlicingToolGroup.hpp
+        src/Slic3r/App/Mcp/SlicingToolGroup.cpp
+        include/Slic3r/App/Mcp/ExportToolGroup.hpp
+        src/Slic3r/App/Mcp/ExportToolGroup.cpp
+        include/Slic3r/App/Mcp/ProjectToolGroup.hpp
+        src/Slic3r/App/Mcp/ProjectToolGroup.cpp
+        include/Slic3r/App/Mcp/PresetToolGroup.hpp
+        src/Slic3r/App/Mcp/PresetToolGroup.cpp
+        src/Slic3r/App/Mcp/PrinterUtils.hpp
+        src/Slic3r/App/Mcp/RecordingDialogProvider.hpp
+        src/Slic3r/App/Mcp/RecordingDialogProvider.cpp
+        include/Slic3r/App/Mcp/ConfigToolGroup.hpp
+        src/Slic3r/App/Mcp/ConfigToolGroup.cpp
+        include/Slic3r/App/Mcp/ObjectConfigToolGroup.hpp
+        src/Slic3r/App/Mcp/ObjectConfigToolGroup.cpp
+        include/Slic3r/App/Mcp/PaintingToolGroup.hpp
+        src/Slic3r/App/Mcp/PaintingToolGroup.cpp
+        include/Slic3r/App/Mcp/HeightRangeToolGroup.hpp
+        src/Slic3r/App/Mcp/HeightRangeToolGroup.cpp
+        include/Slic3r/App/Mcp/GCodePreviewToolGroup.hpp
+        src/Slic3r/App/Mcp/GCodePreviewToolGroup.cpp
+        include/Slic3r/App/Mcp/ViewToolGroup.hpp
+        src/Slic3r/App/Mcp/ViewToolGroup.cpp
+        include/Slic3r/App/Mcp/WindowFrame.hpp
+        src/Slic3r/App/Mcp/WindowFrame.cpp
+        include/Slic3r/App/Mcp/GCodeViewToolGroup.hpp
+        src/Slic3r/App/Mcp/GCodeViewToolGroup.cpp
+        src/Slic3r/App/Mcp/BedLookup.hpp
+        src/Slic3r/App/Mcp/BedLookup.cpp
+
         src/Slic3r/App/Console/ConsoleInput.hpp
         src/Slic3r/App/Console/ConsoleInput.cpp
 
@@ -1390,6 +1424,8 @@ set(SLIC3R_SHARED_FILES
         src/Slic3r/App/ObjectList/VolumeItem.cpp
         include/Slic3r/App/ObjectList/InstanceItem.hpp
         src/Slic3r/App/ObjectList/InstanceItem.cpp
+        include/Slic3r/App/ObjectList/BedSlicedInfo.hpp
+        src/Slic3r/App/ObjectList/BedSlicedInfo.cpp
 
         include/Slic3r/Biz/MatDb/MatDbClient.hpp
         src/Slic3r/Biz/MatDb/MatDbClient.cpp
@@ -1468,11 +1504,13 @@ endif()
 
 
 find_package(NanoSVG REQUIRED)
-find_package(yoga CONFIG REQUIRED)
 find_package(nlohmann_json 3.11 REQUIRED)
 find_package(EXPAT CONFIG REQUIRED)
 find_package(pugixml CONFIG REQUIRED)
 find_package(PahoMqttCpp REQUIRED)
+# libcrypto parses and verifies the X.509 certificates of the Connect Local server for the web
+# views (Biz/Network/Tls.cpp). The deps build OpenSSL on every platform (Paho MQTT needs it too).
+find_package(OpenSSL REQUIRED)
 
 if (APPLE)
     set(USE_NATIVE_MENU_DEFINE "-DUSE_NATIVE_MENU")
@@ -1520,10 +1558,19 @@ endif ()
 
 
 find_package(magic_enum REQUIRED)
-find_package(range-v3 REQUIRED)
 find_package(libdeflate CONFIG REQUIRED)
 
-slic3r_remap_configs("pugixml::static;yoga::yogacore;${YAML_LIB}" RelWithDebInfo Release)
+slic3r_remap_configs("pugixml::static;PahoMqttCpp::paho-mqttpp3-static;${YAML_LIB}" RelWithDebInfo Release)
+
+# AUTHORS.md from the root of the repository is compiled into the About dialog
+set(SLIC3R_AUTHORS_FILE ${CMAKE_SOURCE_DIR}/AUTHORS.md)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${SLIC3R_AUTHORS_FILE})
+file(READ ${SLIC3R_AUTHORS_FILE} SLIC3R_AUTHORS_MARKDOWN)
+configure_file(
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Slic3r/App/AuthorsMarkdown.hpp.in
+    ${CMAKE_CURRENT_BINARY_DIR}/include/Slic3r/App/AuthorsMarkdown.hpp
+    @ONLY
+)
 
 add_library(slic3r-shared STATIC ${SLIC3R_SHARED_FILES})
 
@@ -1539,12 +1586,14 @@ target_link_libraries(slic3r-shared PUBLIC
         slic3r-render
         slic3r-biz-lua
         slic3r-biz-crypto
+        slic3r-biz-mcp
         libvgcode
         libslic3r
         libpgcode
         fmt::fmt
-        yoga::yogacore
+        slic3r-app-yoga
         slic3r-biz-algorithms
+        slic3r-biz-i18n
         slic3r-biz-arrange
         nlohmann_json::nlohmann_json
         ${YAML_LIB}
@@ -1554,10 +1603,10 @@ target_link_libraries(slic3r-shared PUBLIC
         TBB::tbb
         TBB::tbbmalloc
         pugixml::pugixml
-        range-v3::range-v3
         libcereal
         libdeflate::libdeflate_static
         PahoMqttCpp::paho-mqttpp3-static
+        OpenSSL::Crypto
 )
 target_compile_definitions(slic3r-shared PUBLIC ${SLIC3R_YAML_DEFINE} ${USE_NATIVE_MENU_DEFINE})
 if (SLIC3R_SENTRY_DSN)
@@ -1594,7 +1643,7 @@ if (APPLE)
     target_link_libraries(slic3r-shared PUBLIC ${DISKARBITRATION_LIBRARY})
 endif()
 
-target_include_directories(slic3r-shared PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_include_directories(slic3r-shared PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_BINARY_DIR}/include)
 
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(DBus1 REQUIRED)
@@ -1668,13 +1717,45 @@ if(SLIC3R_BUILD_TESTS)
     add_executable(slic3r-shared-tests
             test/main.cpp
 
+            test/Slic3r/App/AppConfigTests.cpp
+            test/Slic3r/App/AppConfigInteractorTests.cpp
+            test/Slic3r/App/AccountServiceSwitcherTests.cpp
             test/Slic3r/App/DialogNavigationTests.cpp
+            test/Slic3r/App/LoadingProgressDialogTests.cpp
+            test/Slic3r/App/StatusIndicatorTests.cpp
+            test/Slic3r/App/AppSettingsAdvancedTests.cpp
+            test/Slic3r/App/Browser/BrowserCookieTests.cpp
+            test/Slic3r/App/Browser/ConnectPageAuthTests.cpp
+            test/Slic3r/App/Browser/ConnectNavigationLockTests.cpp
+            test/Slic3r/App/Browser/WebNotificationTests.cpp
+            test/Slic3r/App/Browser/ConnectDownloadNotificationTests.cpp
             test/Slic3r/App/OpenFiles/OpenFilesDialogModelTests.cpp
 
             test/Slic3r/App/Lua/PluginBundleTests.cpp
             test/Slic3r/App/Lua/MarketplaceClientTests.cpp
 
+            test/Slic3r/App/Mcp/MainThreadToolExecutorTests.cpp
+            test/Slic3r/App/Mcp/ToolGroupFixture.hpp
+            test/Slic3r/App/Mcp/SceneToolGroupTests.cpp
+            test/Slic3r/App/Mcp/SlicingToolGroupTests.cpp
+            test/Slic3r/App/Mcp/ExportToolGroupTests.cpp
+            test/Slic3r/App/Mcp/ProjectToolGroupTests.cpp
+            test/Slic3r/App/Mcp/PresetToolGroupTests.cpp
+            test/Slic3r/App/Mcp/ConfigToolGroupTests.cpp
+            test/Slic3r/App/Mcp/ObjectConfigToolGroupTests.cpp
+            test/Slic3r/App/Mcp/PaintingToolGroupTests.cpp
+            test/Slic3r/App/Mcp/HeightRangeToolGroupTests.cpp
+            test/Slic3r/App/Mcp/GCodePreviewToolGroupTests.cpp
+            test/Slic3r/App/Mcp/ViewToolGroupTests.cpp
+            test/Slic3r/App/Mcp/GCodeViewToolGroupTests.cpp
+            test/Slic3r/App/Mcp/McpServerControllerTests.cpp
+            test/Slic3r/App/Mcp/McpServerKeyStoreTests.cpp
+            test/Slic3r/App/Mcp/McpServerStatusTextTests.cpp
+            test/Slic3r/App/Mcp/McpClientConfigurationTests.cpp
+
             test/Slic3r/App/Config/CategoryUtilsTests.cpp
+            test/Slic3r/App/Config/ConfigItemComboBoxTests.cpp
+            test/Slic3r/App/Config/FavoriteButtonTests.cpp
 
             test/Slic3r/App/Undo/ToolStateSerializeTests.cpp
 
@@ -1685,57 +1766,44 @@ if(SLIC3R_BUILD_TESTS)
             test/Slic3r/App/Scene/MouseBindingScheme.cpp
 
             test/Slic3r/App/Plater/SurfaceMesh.cpp
+            test/Slic3r/App/Plater/MeshErrorsNotificationTests.cpp
+            test/Slic3r/App/Plater/MeshErrorsOverlayTests.cpp
 
             test/Slic3r/App/PresetUpdater/PresetUpdaterControllerStateTests.cpp
             test/Slic3r/App/PresetUpdater/PresetUpdaterControllerTests.cpp
 
-            test/Slic3r/App/Yoga/ListViewTests.cpp
-            test/Slic3r/App/Yoga/LayoutTests.cpp
-            test/Slic3r/App/Yoga/DPITests.cpp
-            test/Slic3r/App/Yoga/DPILayoutTests.cpp
-            test/Slic3r/App/Yoga/ItemTreeTests.cpp
-            test/Slic3r/App/Yoga/ImGuiFixture.hpp
-            test/Slic3r/App/Yoga/YogaComponentFixture.hpp
-            test/Slic3r/App/Yoga/ButtonGroupTests.cpp
-            test/Slic3r/App/Yoga/AbstractButtonTests.cpp
-            test/Slic3r/App/Yoga/FavoriteButtonTests.cpp
-            test/Slic3r/App/Yoga/InputTextTests.cpp
-            test/Slic3r/App/Yoga/ValidatorTests.cpp
-            test/Slic3r/App/Yoga/TestRootItem.hpp
-            test/Slic3r/App/Yoga/SegmentedControlTests.cpp
-            test/Slic3r/App/Yoga/SplitLayoutTests.cpp
-            test/Slic3r/App/Yoga/ScrollAreaTests.cpp
-            test/Slic3r/App/Yoga/PopupTests.cpp
-            test/Slic3r/App/Yoga/ObjectTests.cpp
-            test/Slic3r/App/Yoga/EventTests.cpp
-            test/Slic3r/App/Yoga/ComboBoxTests.cpp
-            test/Slic3r/App/Yoga/ComboBoxListViewTests.cpp
-            test/Slic3r/App/Yoga/ComboBoxListViewSelectionTests.cpp
 
             test/Slic3r/Biz/ProjectInteractorTests.cpp
+            test/Slic3r/Biz/BackupStoreTests.cpp
             test/Slic3r/Biz/ExportGcodeTests.cpp
+            test/Slic3r/Biz/PrintHost/PrintHostPrusaConnectTests.cpp
+            test/Slic3r/Biz/PrintHost/PrintHostPrusaConnectLocalTests.cpp
+            test/Slic3r/Biz/ConnectPrinter/ConnectPrinterTests.cpp
+            test/Slic3r/Biz/UserAccount/ConnectUtilsTests.cpp
             test/Slic3r/Biz/Scene/SceneInteractorTests.cpp
             test/Slic3r/Biz/SlaPointsOperationsTests.cpp
             test/Slic3r/Biz/Scene/VirtualBedPreviewTests.cpp
-            test/Slic3r/Biz/WeakerPointerTests.cpp
+            test/Slic3r/Biz/Scene/MeshErrorsTests.cpp
+            test/Slic3r/Biz/ObjectList/ObjectListSelectionTests.cpp
             test/Slic3r/Biz/FileDownloader/FileDownloaderJobTests.cpp
+            test/Slic3r/Biz/Connect/ConnectFileDownloadRequestTests.cpp
             test/Slic3r/Biz/ObservableListSortFilterTests.cpp
             test/Slic3r/Biz/ObservableListTransformerTests.cpp
             test/Slic3r/Biz/ObservableListSearcherTests.cpp
 
         test/Slic3r/TestUtils/AppInstanceMessageHandlerScope.hpp
+        test/Slic3r/TestUtils/DispatchUtils.hpp
         test/Slic3r/TestUtils/JobManagerScope.hpp
+        test/Slic3r/TestUtils/MemorySecretStore.hpp
         test/Slic3r/TestUtils/ScopedThreadDispatcher.hpp
 
-            test/Slic3r/Biz/Expr/ParserTests.cpp
-            test/Slic3r/Biz/Expr/EvalTests.cpp
-            test/Slic3r/Biz/Expr/SimplifyTests.cpp
 
             test/Slic3r/Biz/Yaml/YamlTests.cpp
             test/Slic3r/Biz/Preset/IO/HwConfigDefLoaderTests.cpp
             test/Slic3r/Biz/Preset/IO/PresetLoaderTests.cpp
             test/Slic3r/Biz/Preset/IO/PresetMetadataLegacyLoaderTests.cpp
             test/Slic3r/Biz/Preset/IO/HwConfigConnectJsonTests.cpp
+            test/Slic3r/Biz/Preset/IO/PresetSelectionStateTests.cpp
             test/Slic3r/Biz/Preset/PresetCollectionEvaluatorTests.cpp
             test/Slic3r/Biz/Preset/PresetEvaluatorTests.cpp
             test/Slic3r/Biz/Preset/HwConfigEvaluatorTests.cpp
@@ -1744,6 +1812,7 @@ if(SLIC3R_BUILD_TESTS)
             test/Slic3r/Biz/Preset/HwBundleEvaluatorTests.cpp
             test/Slic3r/Biz/Preset/ProjectPresetViewTests.cpp
             test/Slic3r/Biz/Preset/PresetInteractorTests.cpp
+            test/Slic3r/Biz/Preset/ProjectInteractorFixtures.hpp
             test/Slic3r/Biz/Preset/PresetNameValidatorTests.cpp
             test/Slic3r/Biz/Preset/JsonUtilsTests.cpp
 
@@ -1763,7 +1832,12 @@ if(SLIC3R_BUILD_TESTS)
 
             test/Slic3r/Biz/ArrangeInteractorTests.cpp
             test/Slic3r/Biz/ProjectSettingsInteractorTests.cpp
+            test/Slic3r/Biz/ExtruderInteractorTests.cpp
             test/Slic3r/Biz/VolumeReloadLogicTests.cpp
+            test/Slic3r/Biz/FileLoadingLogicTests.cpp
+
+            test/Slic3r/Biz/Utils/PathComponentTests.cpp
+            test/Slic3r/Biz/Utils/LocalPathTests.cpp
 
             test/Slic3r/Biz/PresetUpdater/PresetUpdaterStageTests.cpp
             test/Slic3r/Biz/PresetUpdater/PresetUpdaterActionTests.cpp
@@ -1781,15 +1855,31 @@ if(SLIC3R_BUILD_TESTS)
             test/Slic3r/Biz/FileOpen/ArchiveTestUtils.hpp
             test/Slic3r/Biz/FileOpen/ArchiveExtractionTests.cpp
             test/Slic3r/Biz/FileOpen/FileOpeningInteractorTests.cpp
+            test/Slic3r/Biz/FileOpen/FileLoadJobTests.cpp
+
+            test/Slic3r/Biz/MainThreadDialogProviderTests.cpp
 
         test/Slic3r/Biz/UserAccount/UserAccountSessionTests.cpp
+        test/Slic3r/Biz/UserAccount/UserAccountPairingTests.cpp
+        test/Slic3r/Biz/UserAccount/UserAccountTokenStoreTests.cpp
+        test/Slic3r/Biz/Network/ServiceConfigTests.cpp
+        test/Slic3r/Biz/Network/ServerTrustTests.cpp
+        test/Slic3r/Biz/Network/UrlTests.cpp
+        test/Slic3r/Biz/ConnectLocal/ConnectLocalDiscoveryTests.cpp
+
+        test/Slic3r/Biz/AppVersion/AppVersionCheckTests.cpp
 
         test/Slic3r/App/CustomGCodeMigrationTests.cpp
         test/Slic3r/Biz/MatDb/MatDbClientTests.cpp
+        test/Slic3r/Biz/MatDb/MatDbInteractorTests.cpp
     )
     target_include_directories(slic3r-shared-tests PRIVATE test src)
 
-    target_link_libraries(slic3r-shared-tests PRIVATE slic3r-shared slic3r-test-utils Catch2::Catch2)
+    target_link_libraries(slic3r-shared-tests PRIVATE slic3r-shared slic3r-test-utils slic3r-app-yoga-test-utils Catch2::Catch2)
+
+    if (SLIC3R_ENABLE_WIN10_MESH_REPAIR)
+        target_compile_definitions(slic3r-shared-tests PRIVATE SLIC3R_ENABLE_WIN10_MESH_REPAIR=$<BOOL:${SLIC3R_ENABLE_WIN10_MESH_REPAIR}>)
+    endif()
 
     if (SLIC3R_ENABLE_FORMAT_STEP)
         add_dependencies(slic3r-shared-tests OCCTWrapper)

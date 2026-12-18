@@ -31,6 +31,18 @@ class PrintRegion;
 struct PerimeterRegion;
 using PerimeterRegions = std::vector<PerimeterRegion>;
 
+/**
+ * @brief Selects the bridge flow ratio and thick bridges parameters used for a bridging flow.
+ */
+enum class BridgeType
+{
+    /// Bridges over air, overhang perimeters and supports.
+    External,
+
+    /// The first solid layers printed over sparse infill.
+    Internal
+};
+
 // Range of indices, providing support for range based loops.
 template<typename T>
 class IndexRange
@@ -114,7 +126,7 @@ public:
 
     Flow    flow(FlowRole role) const;
     Flow    flow(FlowRole role, double layer_height) const;
-    Flow    bridging_flow(FlowRole role, bool force_thick_bridges = false) const;
+    Flow bridging_flow(FlowRole role, BridgeType bridge_type = BridgeType::External) const;
 
     void    slices_to_fill_surfaces_clipped();
     void    prepare_fill_surfaces();
@@ -206,6 +218,14 @@ private:
     // ordered collection of extrusion paths to fill surfaces
     // (this collection contains only ExtrusionEntityCollection objects)
     ExtrusionEntityCollection   m_fills;
+
+    /**
+     * @brief Perimeters and fills before they were split by PrintObject::calculate_extrusion_speed_limits().
+     *
+     * Backed up only for the split regions, PrintObject::cleanup() restores them when the speed limits are invalidated.
+     */
+    ExtrusionEntityCollection m_perimeters_without_speed_limits;
+    ExtrusionEntityCollection m_fills_without_speed_limits;
 
     // collection of expolygons representing the bridged areas (thus not
     // needing support material)

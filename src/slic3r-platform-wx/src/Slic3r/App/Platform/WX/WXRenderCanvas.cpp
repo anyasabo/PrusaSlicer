@@ -2,12 +2,14 @@
 #include "fmt/ostream.h"
 
 #include <iostream>
-#include <utility>
 
 #include <wx/frame.h>
 #include <wx/dcclient.h>
 #include <wx/clipbrd.h>
 #include <wx/toplevel.h>
+#if defined(__WXGTK__)
+#include <gtk/gtk.h>
+#endif
 #include <imgui/imgui.h>
 #include <imgui/backends/imgui_impl_opengl3.h>
 
@@ -23,11 +25,20 @@
 #include <Slic3r/App/Theme.hpp>
 #include <Slic3r/App/AppServices.hpp>
 #include <Slic3r/App/AppConfig.hpp>
+#include <Slic3r/App/AppConfigInteractor.hpp>
 
 #include <Slic3r/Log.hpp>
 
 #include <tracy/Tracy.hpp>
 #include <tracy/TracyOpenGL.hpp>
+
+#if defined(__WXGTK3__) && !defined(wxHAS_EGL)
+#error "wxWidgets was built without EGL; the 3D canvas would fail under Wayland. Install the EGL development package and rebuild the deps."
+#endif
+
+#ifdef __APPLE__
+#include "MacScrollUtils.hpp"
+#endif // __APPLE__
 
 namespace Slic3r::App::Platform::WX {
 
@@ -253,36 +264,35 @@ KeyCode get_key_code_from_event(const wxKeyEvent& event)
     return KeyCode::None;
 }
 
+static wxGLAttributes create_wxglattributes(bool multisample, int alpha_bits)
+{
+    wxGLAttributes ret;
+    ret.PlatformDefaults().DoubleBuffer().RGBA().MinRGBA(8, 8, 8, alpha_bits).Depth(24);
+    if (multisample) {
+        ret.SampleBuffers(1).Samplers(4);
+    }
+#ifdef __APPLE__
+    // on MAC the method RGBA() has no effect
+    ret.SetNeedsARB(true);
+#endif // __APPLE__
+    ret.EndList();
+    return ret;
+}
+
 static wxGLAttributes create_wxglattributes()
 {
-    //
-    // TODO:
-    // port missing settings from OpenGLManager::create_wxglcanvas
-    //
-
-    // The first set of attributes that the display supports. Without multisampling (for example a virtual machine,
-    // a remote desktop or Xvfb), the canvas is not smooth, but the application starts. 2.x had the same fallback
-    // (OpenGLManager::create_wxglcanvas). With an empty set, the canvas cannot be made.
-    const auto make = [](bool multisample, int alpha) {
-        wxGLAttributes attributes;
-        attributes.PlatformDefaults().DoubleBuffer().RGBA().MinRGBA(8, 8, 8, alpha).Depth(24);
-        if (multisample)
-            attributes.SampleBuffers(1).Samplers(4);
-#ifdef __APPLE__
-        // on MAC the method RGBA() has no effect
-        attributes.SetNeedsARB(true);
-#endif // __APPLE__
-        attributes.EndList();
-        return attributes;
-    };
-    for (const auto& [multisample, alpha] : {std::pair{true, 8}, std::pair{false, 8}, std::pair{false, 0}}) {
-        wxGLAttributes attributes = make(multisample, alpha);
-        if (wxGLCanvas::IsDisplaySupported(attributes))
-            return attributes;
+    // Displays without multisampled visuals (e.g. Xvfb) get a canvas without antialiasing.
+    wxGLAttributes ret = create_wxglattributes(true, 8);
+    if (wxGLCanvas::IsDisplaySupported(ret)) {
+        return ret;
     }
-    DEBUG_ASSERT(false);
-    wxGLAttributes ret;
-    ret.Reset();
+    ret = create_wxglattributes(false, 8);
+    if (wxGLCanvas::IsDisplaySupported(ret)) {
+        return ret;
+    }
+    // Some displays have no visual with an alpha channel. 2.x had the same fallback (OpenGLManager::create_wxglcanvas).
+    ret = create_wxglattributes(false, 0);
+    DEBUG_ASSERT(wxGLCanvas::IsDisplaySupported(ret));
     return ret;
 }
 
@@ -296,6 +306,23 @@ static ImGui_ImplWX_Data* ImGui_ImplWX_GetBackendData()
     return ImGui::GetCurrentContext() ?
         static_cast<ImGui_ImplWX_Data*>(ImGui::GetIO().BackendPlatformUserData) :
         nullptr;
+}
+
+static wxCursor themed_cursor(const char* name, wxStockCursor fallback)
+{
+#if defined(__WXGTK__)
+    GdkCursor* cursor = gdk_cursor_new_from_name(gdk_display_get_default(), name);
+    GdkPixbuf* pixbuf = cursor ? gdk_cursor_get_image(cursor) : nullptr;
+    if (cursor) {
+        g_object_unref(cursor);
+    }
+    if (pixbuf) {
+        const gchar* x_hot = gdk_pixbuf_get_option(pixbuf, "x_hot");
+        const gchar* y_hot = gdk_pixbuf_get_option(pixbuf, "y_hot");
+        return wxCursor(wxBitmap(pixbuf), x_hot ? atoi(x_hot) : 0, y_hot ? atoi(y_hot) : 0);
+    }
+#endif
+    return wxCursor(fallback);
 }
 
 static void ImGui_ImplWX_InitMouseCursor()
@@ -318,8 +345,8 @@ static void ImGui_ImplWX_InitMouseCursor()
     ); // Used for corner resizing, so need NWSE, not SIZING, which is moving
     bd->MouseCursors[ImGuiMouseCursor_ResizeNS]   = wxCursor(wxCURSOR_SIZENS);
     bd->MouseCursors[ImGuiMouseCursor_ResizeEW]   = wxCursor(wxCURSOR_SIZEWE);
-    bd->MouseCursors[ImGuiMouseCursor_ResizeNESW] = wxCursor(wxCURSOR_SIZENESW);
-    bd->MouseCursors[ImGuiMouseCursor_ResizeNWSE] = wxCursor(wxCURSOR_SIZENWSE);
+    bd->MouseCursors[ImGuiMouseCursor_ResizeNESW] = themed_cursor("nesw-resize", wxCURSOR_SIZENESW);
+    bd->MouseCursors[ImGuiMouseCursor_ResizeNWSE] = themed_cursor("nwse-resize", wxCURSOR_SIZENWSE);
     bd->MouseCursors[ImGuiMouseCursor_Hand]       = wxCursor(wxCURSOR_HAND);
     bd->MouseCursors[ImGuiMouseCursor_NotAllowed] = wxCursor(wxCURSOR_NO_ENTRY);
 }
@@ -368,11 +395,9 @@ WXRenderCanvas::WXRenderCanvas(wxWindow* parent, int id) :
 
 #if defined(__APPLE__)
     // GL 3.2 Core + GLSL 150
-    // m_glsl_version = "#version 150";
     attrs.MajorVersion(3).MinorVersion(2);
 #else
     // GL 3.1 + GLSL 140
-    // m_glsl_version = "#version 140";
     attrs.MajorVersion(3).MinorVersion(1);
 #endif
     attrs.EndList();
@@ -435,7 +460,7 @@ WXRenderCanvas::~WXRenderCanvas()
 
 void WXRenderCanvas::init()
 {
-    const auto err = glewInit();
+    const auto err = glewContextInit();
     if (err != GLEW_NO_ERROR) {
         throw PlatformError(std::string("GLEW init failed with code ") + std::to_string(err));
     }
@@ -799,7 +824,12 @@ void WXRenderCanvas::on_keyboard(wxKeyEvent& evt)
         //}
 
         if (key != 0) {
+#ifdef _WIN32
+            // A character outside the BMP comes as two events, one per UTF-16 surrogate.
+            io.AddInputCharacterUTF16(static_cast<ImWchar16>(key));
+#else
             io.AddInputCharacter(key);
+#endif
         }
     } else if (type == wxEVT_KEY_DOWN || type == wxEVT_KEY_UP) {
         // Key up/down event
@@ -999,8 +1029,22 @@ void WXRenderCanvas::on_mouse(wxMouseEvent& evt)
         break;
     }
 
-    MouseEvent
-        platform_event{platform_event_type, button, mouse_x, mouse_y, wheel_x, wheel_y, modifiers(evt)};
+    float wheel_scale = 1.0f;
+#ifdef __APPLE__
+    if (mac_current_scroll_event_is_precise()) {
+        wheel_scale = 0.1f;
+    }
+#endif // __APPLE__
+
+    MouseEvent platform_event{
+        platform_event_type,
+        button,
+        mouse_x,
+        mouse_y,
+        wheel_x * wheel_scale,
+        wheel_y * wheel_scale,
+        modifiers(evt)
+    };
     enqueue_mouse(platform_event);
 
     ImGuiIO& io = ImGui::GetIO();
@@ -1020,6 +1064,15 @@ void WXRenderCanvas::on_mouse(wxMouseEvent& evt)
         // two ImGui::NewFrame() calls, and NewFrame() only zeroes MouseWheel(H) once
         // per frame, so overwriting drops earlier events in the same frame window.
         float wheel_ticks = static_cast<float>(evt.GetWheelRotation()) / wheel_delta;
+#ifdef __APPLE__
+        // wxOSX reports pixel-precise deltas (trackpad, Magic Mouse) as a rotation in pixels,
+        // so its wheel delta does not describe a wheel tick for such events. Convert the pixels
+        // to ImGui wheel ticks with the ratio used by ImGui's own macOS backend
+        // (imgui_impl_osx.mm scales precise scrolling deltas by 0.01).
+        static constexpr float IMGUI_PIXELS_PER_WHEEL_TICK = 100.0f;
+        if (mac_current_scroll_event_is_precise())
+            wheel_ticks = static_cast<float>(evt.GetWheelRotation()) / IMGUI_PIXELS_PER_WHEEL_TICK;
+#endif // __APPLE__
         if (evt.GetWheelAxis() == wxMOUSE_WHEEL_HORIZONTAL) {
             io.MouseWheelH += wheel_ticks;
         } else {
@@ -1112,7 +1165,7 @@ bool WXRenderCanvas::begin_frame_platform()
     // SPDLOG_DEBUG("Setting screen resolution {} {} @ scale {} (phys {} {})", w, h, scale_factor,
     // display_w, display_h);
 
-    const float font_size_pt = AppServices::instance().app_config().get<int>("font_size");
+    const float font_size_pt = AppServices::instance().app_config_interactor().get<int>("font_size");
     const float font_size_px = font_size_pt * 1.3333f;
 
     ImGuiStyle& style   = ImGui::GetStyle();
@@ -1172,7 +1225,7 @@ void WXRenderCanvas::end_frame_platform()
 
         ZoneScopedN("swap_buffers");
         if (!wxGLCanvas::SwapBuffers()) {
-            SPDLOG_ERROR("Swapping buffers failed!");
+            SPDLOG_DEBUG("Swapping buffers failed!");
         }
         m_frame_fence[m_current_frame_idx] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
         //assert_no_gl_error();

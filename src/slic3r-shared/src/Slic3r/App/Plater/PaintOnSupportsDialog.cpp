@@ -5,7 +5,7 @@
 #include "Slic3r/App/Yoga/SliderWithInput.hpp"
 #include "Slic3r/App/Yoga/ToggleButton.hpp"
 #include "Slic3r/App/Yoga/Validator.hpp"
-#include "Slic3r/Biz/I18N/I18N.hpp"
+#include "Slic3r/Biz/I18N.hpp"
 
 using namespace Slic3r::App::Yoga;
 using namespace Slic3r::Biz;
@@ -20,6 +20,7 @@ PaintOnSupportsDialog::Callbacks& PaintOnSupportsDialog::callbacks()
 
 PaintOnSupportsDialog::PaintOnSupportsDialog() : GizmoWindow()
 {
+    set_object_name("PaintOnSupportsDialog");
     content()->set_padding(20.f);
     content()->set_gap(2.f * gap_size());
 

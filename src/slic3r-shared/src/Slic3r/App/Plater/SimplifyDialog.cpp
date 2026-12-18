@@ -7,7 +7,7 @@
 #include "Slic3r/App/Yoga/ToggleButton.hpp"
 #include "Slic3r/App/Yoga/ProgressBar.hpp"
 
-#include "Slic3r/Biz/I18N/I18N.hpp"
+#include "Slic3r/Biz/I18N.hpp"
 #include "Slic3r/LegacyFormat.hpp"
 
 #include <imgui_internal.h>
@@ -24,6 +24,7 @@ SimplifyDialog::Callbacks& SimplifyDialog::callbacks()
 
 SimplifyDialog::SimplifyDialog() : GizmoWindow()
 {
+    set_object_name("SimplifyDialog");
     content()->set_orientation(Orientation::Vertical);
     content()->set_gap(gap_size());
 
@@ -36,7 +37,7 @@ SimplifyDialog::SimplifyDialog() : GizmoWindow()
     add_separator(content());
 
     m_detail_level_btn = Passthrough{std::make_unique<RadioButton>(_u8L("Level of detail"))};
-    m_detail_level     = Passthrough{std::make_unique<ComboBox>("Detail level")};
+    m_detail_level     = Passthrough{std::make_unique<ComboBox>("DetailLevelComboBox")};
     m_detail_level->set_max_width(preffered_max_width());
     m_detail_level->set_items( // Order must match enum class Detail
         {_ctx_u8L("Extra high", "Simplify: Detail level"),
@@ -55,7 +56,7 @@ SimplifyDialog::SimplifyDialog() : GizmoWindow()
     m_decimate_ratio_btn = Passthrough{std::make_unique<RadioButton>(
         _u8L("Decimate ratio"),
         _u8L(
-            "A multipart object can be simplified using only a Level of detail. "
+            "A multi-part object can be simplified using only a Level of detail. "
             "If you want to enter a Decimate ratio, do the simplification separately."
         )
     )};
@@ -155,7 +156,7 @@ void SimplifyDialog::set_enabled_by_use_count(bool use_count)
 void SimplifyDialog::set_enable_apply_button(bool enable)
 {
     m_apply_btn->set_enabled(enable);
-    m_apply_btn->set_tooltip(enable ? "" : _u8L("Can't apply when proccess preview."));
+    m_apply_btn->set_tooltip(enable ? "" : _u8L("Can't apply while processing preview."));
 }
 
 void SimplifyDialog::set_enable_close_button(bool enable)

@@ -55,6 +55,8 @@ public:
     Domain::TriangleSelector::TriangleStateType get_right_button_state_type() const override;
 
 protected:
+    Biz::UndoSnapshotType get_undo_snapshot_type() const override;
+
     Domain::FacetsAnnotationKind get_facets_annotation_kind() const override;
     const Domain::FacetsAnnotation& get_facets_annotation(
         const Domain::ModelVolume& model_volume
@@ -93,6 +95,11 @@ protected:
     ) override;
 
     void on_virtual_extruders_changed(
+        Domain::SelectionId project_id,
+        Domain::SelectionId config_container_id
+    ) override;
+
+    void on_enabled_extruders_changed(
         Domain::SelectionId project_id,
         Domain::SelectionId config_container_id
     ) override;

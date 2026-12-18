@@ -1,4 +1,5 @@
 #include "Slic3r/Biz/Preset/PresetCollectionEvaluator.hpp"
+#include "Slic3r/Biz/Preset/PresetEvalException.hpp"
 
 #include <Slic3r/Biz/Preset/JsonUtils.hpp>
 #include <Slic3r/Log.hpp>
@@ -32,10 +33,31 @@ using namespace Domain::Preset;
 thread_local std::stack<SourceLocation> last_location;
 
 [[noreturn]]
+void throw_bare_eval_exception(const std::string& message)
+{
+    throw PresetEvalException(message);
+}
+
+std::string error_message_prefix()
+{
+    return "["
+        + (last_location.empty() ? SourceLocation{} : last_location.top()).to_string()
+        + "] ";
+}
+
+template <typename ... Args>
+[[noreturn]]
+void throw_eval_exception(const fmt::format_string<Args...>& message, Args&&... args)
+{
+    auto prefix = error_message_prefix();
+    throw PresetEvalException(prefix + fmt::format(message, std::forward<Args>(args)...));
+}
+
+[[noreturn]]
 void preset_eval_assert_handler(const libassert::assertion_info& info)
 {
-    std::string prefix = "[" + (last_location.empty() ? SourceLocation{} : last_location.top()).to_string() +  "]";
-    handle_assert(info, prefix);
+    std::string prefix = error_message_prefix();
+    handle_assert(info, prefix, throw_bare_eval_exception);
 };
 
 
@@ -138,24 +160,45 @@ PresetCollectionEvaluator::~PresetCollectionEvaluator() = default;
 
 
 PresetEvaluator::EvalPresetContexts PresetCollectionEvaluator::eval_preset(
-    const ValueMaps& overrides,
-    bool only_public,
-    ExprCombine expr_combine
+    const Expr::ValueMap& overrides,
+    const Expr::NamedScopeLists& lists,
+    bool only_public
 ) const
 {
 #if !HAS_RANGES_VIEWS
     PresetEvaluator::EvalPresetContexts ret;
     for (const auto& preset : m_presets) {
-        auto eval_presets = eval_preset(preset, preset.id, preset.origin, {{preset.id}}, overrides);
-        auto it           = only_public ?
-                      std::remove_if(
-                eval_presets.begin(),
-                eval_presets.end(),
-                [](const auto& ep) { return !Domain::Preset::is_public_name(ep.name); }
-            ) :
-                      eval_presets.end();
+        try {
+            auto eval_presets = eval_preset(
+                preset,
+                preset.id,
+                preset.origin,
+                preset.user_file,
+                {{.origin = preset.origin, .root_id = preset.id, .user_file = preset.user_file}},
+                overrides,
+                lists
+            );
+            auto it = only_public ?
+                std::remove_if(
+                    eval_presets.begin(),
+                    eval_presets.end(),
+                    [](const auto& ep) { return !Domain::Preset::is_public_name(ep.name); }
+                ) :
+                eval_presets.end();
 
-        ret.insert(ret.end(), std::make_move_iterator(eval_presets.begin()), std::make_move_iterator(it));
+            ret.insert(
+                ret.end(),
+                std::make_move_iterator(eval_presets.begin()),
+                std::make_move_iterator(it)
+            );
+        }
+        catch (std::exception& e) {
+            SPDLOG_ERROR(
+                "Evaluation of preset {} failed with exception: {}",
+                preset.source_location.to_string(),
+                e.what()
+            );
+        }
     }
     return ret;
 #else
@@ -180,22 +223,31 @@ PresetEvaluator::EvalPresetContexts PresetCollectionEvaluator::eval_preset(
                     return included;
                 };
 
-                ScopedPresetEvalAssertHandler sah;
-
-                return eval_preset(
-                           preset,
-                           preset.id,
-                           preset.origin,
-                           preset.user_file,
-                           {{
-                             .origin    = preset.origin,
-                             .root_id   = preset.id,
-                             .user_file = preset.user_file
-                           }},
-                           overrides.empty() ? ValueMaps{{}} : overrides,
-                           expr_combine
-                       )
-                    | std::views::filter(pred);
+                try {
+                    return eval_preset(
+                               preset,
+                               preset.id,
+                               preset.origin,
+                               preset.user_file,
+                               {{
+                                 .origin    = preset.origin,
+                                 .root_id   = preset.id,
+                                 .user_file = preset.user_file
+                               }},
+                               overrides,
+                               lists
+                           )
+                        | std::views::filter(pred);
+                }
+                catch (std::exception& e) {
+                    SPDLOG_ERROR(
+                        "Evaluation of preset {} failed with exception: {}",
+                        preset.source_location.to_string(),
+                        e.what()
+                    );
+                }
+                return PresetEvaluator::EvalPresetContexts{}
+                        | std::views::filter(pred);
             }
         )
         | std::views::join;
@@ -221,8 +273,8 @@ PresetEvaluator::EvalPresetContexts PresetCollectionEvaluator::eval_preset(
     PresetOrigin origin,
     std::optional<std::string> user_file,
     const PresetEvaluator::EvalPresetContexts& parent_contexts,
-    const ValueMaps& overrides,
-    ExprCombine expr_combine,
+    const Expr::ValueMap& overrides,
+    const Expr::NamedScopeLists& lists,
     EvalMode mode,
     bool skip_condition_eval
 ) const
@@ -233,7 +285,7 @@ PresetEvaluator::EvalPresetContexts PresetCollectionEvaluator::eval_preset(
 
     if (!skip_condition_eval
         && node.condition.has_value()
-        && !eval_condition(overrides, expr_combine, node.condition.value().expr))
+        && !eval_condition(overrides, lists, node.condition.value().expr))
         return {};
 
     PresetEvaluator::EvalPresetContexts ret = parent_contexts;
@@ -241,7 +293,9 @@ PresetEvaluator::EvalPresetContexts PresetCollectionEvaluator::eval_preset(
     if (!node.inherits.empty()) {
         for (const auto& inh : node.inherits) {
             const auto& node_path = named_preset(inh);
-            ASSERT(node_path.size() == 1);
+            if (node_path.size() != 1) {
+                throw_eval_exception("Only IDs of top-level nodes can be used in `inherits`");
+            }
 
             // if this node has condition, it overrides the superclass condition
             // (and hence we want to skip its evaluation)
@@ -254,7 +308,7 @@ PresetEvaluator::EvalPresetContexts PresetCollectionEvaluator::eval_preset(
                 user_file,
                 ret,
                 overrides,
-                expr_combine,
+                lists,
                 EvalMode::Downstream,
                 skip_superclass_condition_eval
             );
@@ -283,7 +337,7 @@ PresetEvaluator::EvalPresetContexts PresetCollectionEvaluator::eval_preset(
                 user_file,
                 ret,
                 overrides,
-                expr_combine,
+                lists,
                 EvalMode::NodeOnly,
                 true
             );
@@ -339,16 +393,20 @@ PresetEvaluator::EvalPresetContexts PresetCollectionEvaluator::eval_preset(
     );
 
     // make sure that the match_mode is same for contexts
-    ASSERT(
+    if (!(
         first_match_only
         || std::ranges::none_of(
             ret,
             [](const auto& ctx)
             { return *ctx.match_mode == Domain::Preset::ConditionMatchMode::FirstMatch; }
         )
-    );
+    )) {
+        throw_eval_exception(
+            "Mixing condition match modes between parent and child or via inherits or unconditional_inherits is forbidden"
+        );
+    }
 
-    PresetEvaluator::StringPtrs conditions, negative_conditions;
+    PresetEvaluator::StringPtrs negative_conditions;
     bool any_variant_visited = false;
 
     for (const auto& var : node.variants) {
@@ -357,20 +415,25 @@ PresetEvaluator::EvalPresetContexts PresetCollectionEvaluator::eval_preset(
         (conditional ? conditional_variants : unconditional_variants)++;
         if (conditional) {
             // There no unconditional variants allowed prior condition
-            ASSERT(unconditional_variants == 0);
+            if (unconditional_variants != 0) {
+                throw_eval_exception(
+                    "Node with condition comes AFTER node without condition. This node won't be evaluated"
+                );
+            }
 
             // Condition is not met, continue with next variant
-            if (!eval_condition(overrides, expr_combine, var.condition.value().expr)) {
+            if (!eval_condition(overrides, lists, var.condition.value().expr)) {
                 negative_conditions.push_back(&var.condition.value().expr_str);
                 continue;
             }
-
-            conditions.push_back(&var.condition.value().expr_str);
-
         } else if (conditional_variants > 0) {
             // if there was at least one condition case met before
             // only one unconditional variant is valid
-            ASSERT(unconditional_variants == 1);
+            if (unconditional_variants != 1) {
+                throw_eval_exception(
+                    "Only one node without condition is allowed if mixing variants with and without conditions. "
+                );
+            }
         }
 
         any_variant_visited = true;
@@ -389,21 +452,23 @@ PresetEvaluator::EvalPresetContexts PresetCollectionEvaluator::eval_preset(
 
             },
             overrides,
-            expr_combine,
+            lists,
             EvalMode::Downstream,
             true
         );
         for (auto& v : var_ctx) {
-            v.conditions.insert(
-                v.conditions.end(),
-                conditions.begin(),
-                conditions.end()
-            );
-            v.negative_conditions.insert(
-                v.negative_conditions.end(),
-                negative_conditions.begin(),
-                negative_conditions.end()
-            );
+            // A variant is described by its own condition. The siblings that failed in front
+            // of it belong to it only where they decided that this variant was reached at all,
+            // which is the first-match mode.
+            if (conditional)
+                v.conditions.push_back(&var.condition.value().expr_str);
+            if (first_match_only) {
+                v.negative_conditions.insert(
+                    v.negative_conditions.end(),
+                    negative_conditions.begin(),
+                    negative_conditions.end()
+                );
+            }
         }
         var_contexts.insert(
             var_contexts.end(),
@@ -484,12 +549,23 @@ struct BoolCaster
 
 bool PresetCollectionEvaluator::eval_condition(
     const Expr::ValueMap& overrides,
+    const Expr::NamedScopeLists& lists,
     const Domain::Preset::SourceLocatedExpr& expr
 ) const
 {
+    EVAL_LOG(
+        "Evaluating expression defined in {}",
+        expr.source_location.to_string(),
+        Domain::Expr::to_string(expr.value)
+    );
+
     try {
-        auto result = m_eval.eval(*expr, overrides);
-        return boost::apply_visitor(BoolCaster{}, result);
+        auto result = m_eval.eval(*expr, overrides, lists);
+        const bool val = boost::apply_visitor(BoolCaster{}, result);
+
+        EVAL_LOG("expression result: {}", val);
+
+        return val;
     } catch (Expr::EvalError& e) {
         auto msg = fmt::format("[{}] {}", expr.source_location.to_string(), e.what());
 #if DEBUG_CONDITION_EVAL
@@ -500,48 +576,12 @@ bool PresetCollectionEvaluator::eval_condition(
     }
 }
 
-bool PresetCollectionEvaluator::eval_condition(
-    const ValueMaps& overrides,
-    ExprCombine expr_combine,
-    const Domain::Preset::SourceLocatedExpr& expr
-) const
-{
-    EVAL_LOG(
-        "Evaluating expression defined in {}",
-        expr.source_location.to_string(),
-        Domain::Expr::to_string(expr.value)
-    );
-
-    for (const auto& var : overrides) {
-        const bool val = eval_condition(var, expr);
-
-        EVAL_LOG("expression result: {}", val);
-
-        if (val && expr_combine == ExprCombine::Or) {
-            EVAL_LOG("Final result: True (or combination)");
-
-            return true;
-        }
-        if (!val && expr_combine == ExprCombine::And) {
-            EVAL_LOG("Final result: False (and combination)");
-
-            return false;
-        }
-    }
-
-    EVAL_LOG(
-        "Final result: {} ({} combination)",
-        expr_combine == ExprCombine::And,
-        expr_combine == ExprCombine::Or ? "or" : "and"
-    );
-
-    return expr_combine == ExprCombine::And;
-}
-
 const PresetEvaluator::PresetNodePath& PresetCollectionEvaluator::named_preset(const std::string& id) const
 {
     auto it = m_named_presets.find(id);
-    ASSERT(it != m_named_presets.end());
+    if (it == m_named_presets.end()) {
+        throw_eval_exception("Preset with id '{}' not found", id);
+    }
     return it->second;
 }
 

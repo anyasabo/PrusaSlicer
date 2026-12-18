@@ -75,6 +75,10 @@ public:
         Domain::SelectionId config_container_id,
         Biz::Preset::PresetItemType type
     ) override;
+    void on_enabled_extruders_changed(
+        Domain::SelectionId project_id,
+        Domain::SelectionId config_container_id
+    ) override;
 
     template<typename G, typename... ArgsT>
     G& add_base_gizmo(ArgsT&&... args)
@@ -99,6 +103,11 @@ public:
         ptr->provide_gizmo_controller(*this);
         return *static_cast<G*>(ptr.get());
     }
+
+    /**
+     * @brief Lets the active tool update its scene nodes before the scene is rendered.
+     */
+    void prepare_scene_for_rendering();
 
     void render_scene(Render::CommandBuffer& cmd_buffer);
     void render_imgui();

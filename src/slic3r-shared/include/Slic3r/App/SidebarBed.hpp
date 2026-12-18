@@ -2,10 +2,8 @@
 
 #include "Slic3r/App/Yoga/Window.hpp"
 
-#include "Slic3r/App/Yoga/ListView.hpp"
-#include "Slic3r/App/Yoga/ButtonGroup.hpp"
-#include "Slic3r/App/Yoga/MaterialSettingsButton.hpp"
 #include "Slic3r/App/Yoga/ComboBoxListViewSelection.hpp"
+#include "Slic3r/App/Yoga/LayoutButton.hpp"
 
 #include "Slic3r/Biz/ObservableListWithSelection.hpp"
 #include "Slic3r/Biz/ISelectedBedInstanceChangedListener.hpp"
@@ -29,7 +27,7 @@ class PrinterAdvancedSettingsDialog;
 class PrinterSettingsDialog;
 class PrinterAddDialog;
 class MaterialSelectionDialog;
-class MaterialListView;
+class ExtruderListForm;
 class PrinterSettingsButton;
 
 namespace Yoga {
@@ -84,25 +82,13 @@ public:
     PrinterAdvancedSettingsDialog& printer_advanced_settings_dialog();
 
 private:
-    void refresh_printer_label_color();
+    void refresh_preset_combobox_label_color();
     void update_color_mix_visibility();
     void update_purging_volumes_button_visibility();
     void update_printer_button();
 
 private:
     using PresetComboBox = Yoga::ComboBoxListViewSelection<Biz::Preset::PresetItem>;
-
-    using MaterialListViewFactory = Yoga::ViewFactory<
-        Yoga::MaterialSettingsButton,
-        Biz::Preset::PresetItemObservableList,
-        std::weak_ptr<Yoga::ButtonGroup>,
-        Yoga::MaterialSettingsButton::FnIndexClicked,
-        Yoga::MaterialSettingsButton::FnIndexClicked,
-        Biz::ProjectInteractor&>;
-    using MaterialListView = Yoga::ListView<
-        Yoga::MaterialSettingsButton,
-        Biz::Preset::PresetItemObservableList,
-        MaterialListViewFactory>;
 
     Biz::ListenerScope<
         Biz::Preset::IPresetChangedListener,
@@ -122,19 +108,15 @@ private:
     PrinterSettingsButton* m_logical_printer_button{nullptr};
     PresetComboBox* m_preset_combo_box{nullptr};
 
-    std::shared_ptr<Yoga::ButtonGroup> m_material_button_group;
+    ExtruderListForm* m_extruder_list_form{nullptr};
     Yoga::LayoutButton* m_purging_volumes_button{nullptr};
 
-    MaterialListView* m_list_view{nullptr};
     PrinterSettingsDialog* m_printer_settings_dialog{nullptr};
     PrinterAdvancedSettingsDialog* m_advanced_dialog{nullptr};
     PrinterAddDialog* m_printer_add_dialog{nullptr};
     MaterialSelectionDialog* m_material_selection_dialog{nullptr};
 
-    Yoga::LayoutButton* m_color_mix_button{nullptr};
     ColorMix::ColorMixDialog* m_color_mix_dialog{nullptr};
-
-    std::string m_selected_printer_preset_name{};
 };
 
 } // namespace Slic3r::App

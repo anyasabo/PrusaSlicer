@@ -63,11 +63,18 @@ public:
     void blit_to_draw_framebuffer(const Framebuffer& fb, int width, int height, BlitFramebufferMask mask, BlitFramebufferFilter filter);
 
     void read_pixels(const Framebuffer& fb, int x, int y, int width, int height, Domain::PixelFormat format, void* pixels);
+    /// Reads the framebuffer being drawn to, like `blit_to_draw_framebuffer`. Rows come from the bottom.
+    void read_draw_framebuffer_pixels(int x, int y, int width, int height, Domain::PixelFormat format, void* pixels);
 
     void draw(PrimitiveType primitive, size_t offset, size_t count);
     void draw(const DrawCommand& cmd);
     void draw(const DrawCommands::const_iterator first, const DrawCommands::const_iterator last);
     void draw(const DrawCommands& cmds) { draw(cmds.begin(), cmds.end()); }
+
+    /**
+     * @brief Draws indexed primitives whose indices are relative to the base vertex, as ImGui needs for draw lists over 65535 vertices.
+     */
+    void draw_base_vertex(PrimitiveType primitive, size_t offset, size_t count, size_t base_vertex);
 
     void draw_instanced(PrimitiveType primitive, size_t offset, size_t count, size_t instances_count);
     void draw_instanced(const DrawCommand& cmd, size_t instances_count);

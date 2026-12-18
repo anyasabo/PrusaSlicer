@@ -8,6 +8,16 @@
 
 namespace Slic3r::App {
 
+/**
+ * @brief Which account the app signs in to and whose printers the Connect tab shows.
+ */
+enum class AccountService
+{
+    None,
+    PrusaAccount,
+    ConnectLocal
+};
+
 enum class GraphicsQuality
 {
     Legacy,
@@ -38,6 +48,8 @@ public:
     AppSettings(const Domain::ConfigDefinitions& defs_appconfig);
 };
 
+class AppConfigInteractor;
+
 class AppConfig {
 public:
     AppConfig();
@@ -45,9 +57,38 @@ public:
 
     static std::unique_ptr<AppConfig> create_app_config();
 
-    void set_filename(const std::string& filename) { m_filename = filename; }
-    
     bool save() const;
+
+    /// @brief Saves the config shortly after a change, so that a crash does not lose it.
+    void schedule_save();
+
+    /// @brief Makes @p interactor the access point to this config.
+    void bind(AppConfigInteractor& interactor);
+
+    const AppSettingsAdvanced& app_settings_advanced() const;
+    AppSettingsAdvanced& app_settings_advanced();
+
+    /**
+     * @brief Updates app_config item values to current version
+     *
+     * This is the place where to put all handling of outdated
+     * AppConfig values. If you need to update new default
+     * value without user, this is the place to put it.
+     */
+    static void handle_legacy_config(AppConfig& app_config);
+
+    /**
+     * @brief The PEM file of AppConfigInteractor::connect_local_trust() in the data directory.
+     */
+    static std::string connect_local_trust_pem_path();
+
+private:
+    const Domain::ConfigDefinitions m_defs_appconfig;
+    AppSettings m_app_settings;
+    const AppSettings m_default_app_settings;
+    AppSettingsAdvanced m_app_settings_advanced;
+    std::string m_filename;
+    std::shared_ptr<bool> m_scheduled_save_token;
 
     template<typename T>
     T get(const std::string_view key) const {
@@ -58,47 +99,6 @@ public:
     void set(const std::string_view key, T value) {
         m_app_settings.items.opt(key).set(value);
     }
-
-    const AppSettings& get_config_box() const { return m_app_settings; }
-    AppSettings* get_config_box_ptr() { return &m_app_settings; }
-
-    const AppSettingsAdvanced& app_settings_advanced() const;
-    AppSettingsAdvanced& app_settings_advanced();
-
-    bool is_webkit_available() const;
-    bool is_printables_enabled() const;
-    bool is_prusa_account_enabled() const;
-    bool is_sentry_enabled() const;
-    bool is_sentry_available() const;
-
-    /**
-     * @brief Records a crash and disables a related configuration option.
-     *
-     * @param crash_reason Identifier of the detected crash cause.
-     * @param disabled_option_key Configuration option to disable to prevent repeated crashes.
-     */
-    void record_crash(const std::string& crash_reason, const std::string& disabled_option_key);
-
-    /**
-     * @brief Resolves a previously recorded crash.
-     *
-     * Clears or updates the stored crash reason and optionally restores
-     * a previously disabled configuration option.
-     *
-     * @param resolved_crash_reason New crash reason to store.
-     *                              If empty, the crash state is cleared.
-     * @param restored_option_key   Configuration option to re-enable.
-     *                              If empty, no option is restored.
-     */
-    void resolve_crash(const std::string& resolved_crash_reason = std::string(),
-        const std::string& restored_option_key = std::string());
-
-
-private:
-    const Domain::ConfigDefinitions m_defs_appconfig;
-    AppSettings m_app_settings;
-    AppSettingsAdvanced m_app_settings_advanced;
-    std::string m_filename;
 
     /**
      * @brief Loads the application configuration from the specified file.
@@ -112,15 +112,6 @@ private:
     static tl::expected<std::unique_ptr<AppConfig>, std::string> load_appconfig(
         const std::string& filename
     );
-
-    /**
-     * @brief Updates app_config item values to current version
-     *
-     * This is the place where to put all handling of outdated
-     * AppConfig values. If you need to update new default
-     * value without user, this is the place to put it.
-     */
-    static void handle_legacy_config(AppConfig& app_config);
 };
 
 } // namespace Slic3r::App

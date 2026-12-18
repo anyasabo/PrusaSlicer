@@ -4,7 +4,7 @@
 #include "Slic3r/App/Yoga/LayoutButton.hpp"
 #include "Slic3r/App/Imgui/ImguiExtension.hpp"
 
-#include "Slic3r/Biz/I18N/I18N.hpp"
+#include "Slic3r/Biz/I18N.hpp"
 
 using namespace Slic3r::App::Yoga;
 using namespace Slic3r::Biz;
@@ -49,6 +49,7 @@ void SidebarPlaterActionButtons::on_init(Biz::ProjectInteractor* project_interac
     layout_bottom->set_orientation(Orientation::Horizontal);
 
     m_button_slice = layout_bottom->emplace_back<LayoutButton>("Slice");
+    m_button_slice->set_object_name("SliceButton");
     m_button_slice->set_flex_grow(1);
     m_button_slice->set_background_color(Platform::Color::AccentPrimary);
     m_button_slice->set_min_height(button_height);

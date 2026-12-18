@@ -7,7 +7,7 @@
 #include "Slic3r/App/Yoga/LayoutButton.hpp"
 #include "Slic3r/App/Yoga/Separator.hpp"
 
-#include "Slic3r/Biz/I18N/I18N.hpp"
+#include "Slic3r/Biz/I18N.hpp"
 #include "Slic3r/Math.hpp"
 
 #include "Slic3r/LegacyFormat.hpp"
@@ -23,6 +23,7 @@ using namespace Biz;
 
 MeasureDialog::MeasureDialog() : GizmoWindow()
 {
+    set_object_name("MeasureDialog");
     const Vec2f shortcut_button_size{30.f, 30.f};
 
     content()->set_orientation(Orientation::Vertical);

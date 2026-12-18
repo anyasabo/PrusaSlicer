@@ -3,6 +3,7 @@
 #include <optional>
 #include <string>
 
+#include "Slic3r/Biz/ExtruderUsage.hpp"
 #include "Slic3r/Biz/ProjectScoped.hpp"
 #include "Slic3r/Biz/ISelectedProjectChangedListener.hpp"
 
@@ -41,6 +42,7 @@ class AbstractRenderCanvas;
 
 namespace Yoga {
 class Dialog;
+class RootItem;
 } // namespace Yoga
 
 namespace Render {
@@ -76,6 +78,8 @@ public:
     /// False between set_canvas and on_init, while the app runs without the plater and preview.
     bool has_modules() const;
 
+    Yoga::RootItem* current_root_item();
+
     void on_init(
         Plater::PlaterRenderModule& plater_module,
         Preview::PreviewRenderModule& preview_module,
@@ -86,6 +90,20 @@ public:
     void shutdown();
 
     void navigate_to_module_type(Render::ModuleType type);
+
+    /**
+     * @brief Navigates to the module type, unlike navigate_to_module_type() it keeps the opened
+     * dialog when the module type is already selected.
+     */
+    void ensure_module_type(Render::ModuleType type);
+
+    /**
+     * @brief Returns the module that the canvas draws now. A navigation changes it at the end of
+     * the next frame.
+     *
+     * @return Render::ModuleType::Undef while there are no modules or the canvas draws another one.
+     */
+    Render::ModuleType shown_module_type() const;
 
     void on_selected_project_changed(size_t index) override;
 
@@ -150,6 +168,14 @@ public:
         std::vector<Biz::FileOpen::ArchiveFile> files,
         Biz::FileOpen::OpenFilesOptions options,
         std::function<void(std::optional<Biz::FileOpen::ArchiveSelection>)> done
+    );
+
+    /// @brief Asks which enabled extruder takes over the uses of each disabled one.
+    void merge_extruders(
+        Biz::ProjectInteractor& project_interactor,
+        const std::vector<Biz::ExtruderUsage>& usages,
+        const std::vector<bool>& enabled,
+        std::function<void(const Biz::ExtruderTargets&)> done
     );
 
     bool has_fullscreen() const;

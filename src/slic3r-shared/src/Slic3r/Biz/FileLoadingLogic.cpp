@@ -21,8 +21,11 @@
 #include "Slic3r/Biz/Algorithms/Polygon.hpp"
 #include "Slic3r/Biz/Scene/BedFactory.hpp"
 
+#include "Slic3r/Biz/Utils/LocalPath.hpp"
 #include "Slic3r/Biz/Utils/Transformation.hpp"
 #include "Slic3r/Directories.hpp"
+#include "Slic3r/Domain/Preset/Bundle.hpp"
+#include "Slic3r/Log.hpp"
 
 #include "tl/expected.hpp"
 
@@ -30,10 +33,11 @@
 #include <boost/algorithm/string/predicate.hpp>
 
 #include "Slic3r/Biz/IMessageDialogProvider.hpp"
-#include "Slic3r/Biz/I18N/I18N.hpp"
+#include "Slic3r/Biz/I18N.hpp"
 #include "Slic3r/Biz/Config/ConfigLegacy.hpp"
 
 #include <algorithm>
+#include <ranges>
 #include <fmt/format.h>
 
 using Slic3r::Biz::Algorithms::ModelObject::add_volume;
@@ -43,17 +47,6 @@ namespace Slic3r::Biz::FileLoadingLogic {
 static constexpr const double volume_threshold_inches = 9.0; // 9 = 3*3*3;
 static constexpr const double volume_threshold_meters = 0.001; // 0.001 = 0.1*0.1*0.1
 static constexpr const double zero_volume             = 0.0000001;
-
-struct ReturnData
-{
-    std::string file_name;
-    boost::filesystem::path file_path;
-    std::optional<Domain::TriangleMesh> mesh;
-    std::optional<Domain::Model> model;
-    bool geometry_only_3mf        = false;
-    bool is_converted_from_inches = false;
-    bool is_converted_from_meters = false;
-};
 
 struct FileLoadError
 {
@@ -124,16 +117,7 @@ static TriangleMeshStats get_object_mesh_stats(const ModelObject* object)
     return full_stats;
 }
 
-// Generate next extruder ID string, in the range of (1, max_extruders).
-static int auto_extruder_id(unsigned int max_extruders, unsigned int& cntr)
-{
-    int out = ++cntr;
-    if (cntr == max_extruders)
-        cntr = 0;
-    return out;
-}
-
-static void convert_to_multipart_object(Model& model, unsigned int max_extruders)
+static void convert_to_multipart_object(Model& model)
 {
     assert(model.objects.size() >= 2);
     if (model.objects.size() < 2)
@@ -147,7 +131,6 @@ static void convert_to_multipart_object(Model& model, unsigned int max_extruders
     object->name = boost::filesystem::path(model.objects.front()->input_file).stem().string();
     // FIXME copy the config etc?
 
-    unsigned int extruder_counter = 0;
     for (const ModelObject* o : model.objects) {
         for (const ModelVolume* v : o->volumes) {
             // If there are more than one object, put all volumes together
@@ -157,11 +140,10 @@ static void convert_to_multipart_object(Model& model, unsigned int max_extruders
             // Revert the centering operation.
             trafo_volume.set_offset(trafo_volume.get_offset() - o->origin_translation);
             int counter      = 1;
-            auto copy_volume = [o, max_extruders, &counter, &extruder_counter](ModelVolume* new_v)
+            auto copy_volume = [o, &counter](ModelVolume* new_v)
             {
                 assert(new_v != nullptr);
                 new_v->name = (counter > 1) ? o->name + "_" + std::to_string(counter++) : o->name;
-                new_v->volume_settings.overrides.set("extruder", auto_extruder_id(max_extruders, extruder_counter));
                 return new_v;
             };
             if (o->instances.empty()) {
@@ -189,6 +171,15 @@ enum class Answer
     No
 };
 
+static Answer to_answer(const std::optional<bool>& answer)
+{
+    if (!answer.has_value()) {
+        return Answer::Default;
+    }
+
+    return *answer ? Answer::Yes : Answer::No;
+}
+
 struct StepLoadingMultiple
 {
     double linear_precision;
@@ -197,7 +188,7 @@ struct StepLoadingMultiple
 };
 
 static void process_mesh(
-    ReturnData& file_data,
+    ImportedFileData& file_data,
     Answer* answer_convert_from_meters,
     Answer* answer_convert_from_imperial_units,
     IMessageDialogProvider* dialog_provider
@@ -293,9 +284,9 @@ static void remove_objects_with_zero_volume(
             fmt::vformat(
                 _L_PLURAL_u8(
                     "Some object size from file {} appears to be zero.\n"
-                    "This object has been removed from the model",
+                    "This object has been removed from the model.",
                     "Some objects size from file {} appears to be zero.\n"
-                    "These objects have been removed from the model",
+                    "These objects have been removed from the model.",
                     removed
                 ),
                 fmt::make_format_args(file_name)
@@ -625,7 +616,7 @@ static Loaded3MF load_legacy_project(const std::string& file_path, OptionalPrese
     //
     if (bundle.has_value()) {
         auto result =
-            Preset::IO::load_legacy_preset_metadata(hw_printer, config_pack, bundle->get());
+            Preset::IO::load_legacy_preset_metadata(hw_printer, config_pack, bundle->get(), loaded_3mf.vendor_bundles);
         if (result.has_value()) {
             auto& preset_metadata = loaded_3mf.config_containers_data.front().preset;
             // FIXME: get relevant metadata from DynamicPrintConfig
@@ -680,17 +671,25 @@ static Loaded3MF load_legacy_project(const std::string& file_path, OptionalPrese
     return loaded_3mf;
 }
 
+static Loaded3MF with_right_handed_instances(Loaded3MF loaded_3mf)
+{
+    for (ModelObject* object : loaded_3mf.model.objects) {
+        Biz::Algorithms::ModelObject::normalize_instance_handedness(*object);
+    }
+    return loaded_3mf;
+}
+
 Loaded3MF
 load_from_project(const boost::filesystem::path& project_file_path, OptionalPresetBundle bundle)
 {
     const std::string project_file_name = project_file_path.string();
     try {
-        return load_3mf(project_file_name);
+        return with_right_handed_instances(load_3mf(project_file_name));
     } catch (const Loaded3MFException& e) {
         if (e.issue.type != Read3mfIssueType::legacy_loader_required)
             throw;
     }
-    return load_legacy_project(project_file_name, bundle);
+    return with_right_handed_instances(load_legacy_project(project_file_name, bundle));
 }
 
 static std::string skipped_painting_warning_text(const Read3mfIssues& issues)
@@ -718,13 +717,14 @@ static std::string skipped_painting_warning_text(const Read3mfIssues& issues)
     );
 }
 
-static tl::expected<ReturnData, FileLoadError> read_data_from_file(
+static tl::expected<ImportedFileData, FileLoadError> read_data_from_file(
     const boost::filesystem::path& input_file_path,
     IMessageDialogProvider* dialog_provider,
+    StepImportSettings* step_settings,
     StepLoadingMultiple* step_loading_multiple
 )
 {
-    ReturnData ret       = {input_file_path.filename().string(), input_file_path};
+    ImportedFileData ret = {input_file_path.filename().string(), input_file_path};
     std::string path_str = input_file_path.string();
     const bool is_stl = boost::algorithm::iends_with(path_str, ".stl");
     const bool is_3mf = boost::algorithm::iends_with(path_str, ".3mf");
@@ -747,7 +747,7 @@ static tl::expected<ReturnData, FileLoadError> read_data_from_file(
                 return tl::make_unexpected(FileLoadError::error(
                     fmt::vformat(
                         // TRN {} is the name of the loaded 3MF file
-                        _u8L("Model from {} couldn't be read because it's empty"),
+                        _u8L("Model from {} couldn't be read because it's empty."),
                         fmt::make_format_args(ret.file_name)
                     )
                 ));
@@ -775,14 +775,11 @@ static tl::expected<ReturnData, FileLoadError> read_data_from_file(
             ));
         }
     } else if (is_step) {
-        Platform::PlatformServices& platform_services = Platform::PlatformServices::instance();
-
         std::optional<std::pair<double, double>> step_linear_and_angle_deflections;
-        if (platform_services.has_app_config_provider()) {
-            Biz::Platform::IAppConfigProvider& app_config = platform_services.app_config_provider();
-            double linear_precision = app_config.get_step_linear_precision();
-            double angle_precision = app_config.get_step_angle_precision();
-            bool show_dialog = app_config.get_show_step_import_parameters();
+        if (step_settings) {
+            double linear_precision = step_settings->linear_precision;
+            double angle_precision = step_settings->angle_precision;
+            bool show_dialog = step_settings->show_dialog;
 
             // Check if we should skip the dialog because "Apply to all" was clicked on a previous file
             if (step_loading_multiple && step_loading_multiple->dismiss) {
@@ -807,10 +804,11 @@ static tl::expected<ReturnData, FileLoadError> read_data_from_file(
                 linear_precision = dialog_result->linear_precision;
                 angle_precision = dialog_result->angle_precision;
                 if (dialog_result->do_not_show_again) {
-                    app_config.set_show_step_import_parameters(false);
+                    step_settings->show_dialog = false;
                 }
-                app_config.set_step_linear_precision(linear_precision);
-                app_config.set_step_angle_precision(angle_precision);
+                step_settings->linear_precision = linear_precision;
+                step_settings->angle_precision  = angle_precision;
+                step_settings->changed          = true;
 
                 // If "Apply to all" was clicked, store the values and suppress dialog for remaining files
                 if (dialog_result->apply_to_all && step_loading_multiple) {
@@ -845,16 +843,22 @@ static tl::expected<ReturnData, FileLoadError> read_data_from_file(
 }
 
 // Loading model from a file, it may be a simple geometry file as STL or OBJ, however it may be a project file as well.
-static tl::expected<ReturnData, FileLoadError> read_and_process_file(
+static tl::expected<ImportedFileData, FileLoadError> read_and_process_file(
     const boost::filesystem::path& input_file_path,
     int tool_count,
     IMessageDialogProvider* dialog_provider,
+    StepImportSettings* step_settings,
     Answer* answer_convert_from_meters         = nullptr,
     Answer* answer_convert_from_imperial_units = nullptr,
     StepLoadingMultiple* step_loading_multiple = nullptr
 )
 {
-    auto data = read_data_from_file(input_file_path, dialog_provider, step_loading_multiple);
+    auto data = read_data_from_file(
+        input_file_path,
+        dialog_provider,
+        step_settings,
+        step_loading_multiple
+    );
     if (!data) {
         return data;
     }
@@ -887,21 +891,51 @@ static tl::expected<ReturnData, FileLoadError> read_and_process_file(
     return data;
 }
 
-// Loading vector of meshs(from simple geometry file as STL or OBJ) or models(from a 3mf-file) from several files
-static std::vector<ReturnData> import_files(
+std::optional<StepImportSettings> load_step_import_settings()
+{
+    Platform::PlatformServices& platform_services = Platform::PlatformServices::instance();
+    if (!platform_services.has_app_config_provider()) {
+        return std::nullopt;
+    }
+    const Platform::IAppConfigProvider& app_config = platform_services.app_config_provider();
+    return StepImportSettings{
+        .linear_precision = app_config.get_step_linear_precision(),
+        .angle_precision  = app_config.get_step_angle_precision(),
+        .show_dialog      = app_config.get_show_step_import_parameters()
+    };
+}
+
+void store_step_import_settings(const StepImportSettings& settings)
+{
+    Platform::PlatformServices& platform_services = Platform::PlatformServices::instance();
+    if (!settings.changed || !platform_services.has_app_config_provider()) {
+        return;
+    }
+    Platform::IAppConfigProvider& app_config = platform_services.app_config_provider();
+    if (!settings.show_dialog) {
+        app_config.set_show_step_import_parameters(false);
+    }
+    app_config.set_step_linear_precision(settings.linear_precision);
+    app_config.set_step_angle_precision(settings.angle_precision);
+}
+
+std::vector<ImportedFileData> read_files_for_import(
     const std::vector<boost::filesystem::path>& input_file_paths,
+    int tool_count,
     IMessageDialogProvider* dialog_provider,
-    int tool_count = 1
+    StepImportSettings* step_settings,
+    const FileOpen::FileLoadProgressFn& on_progress,
+    const ImportOptions& options
 )
 {
-    Answer answer_convert_from_meters         = Answer::Default;
-    Answer answer_convert_from_imperial_units = Answer::Default;
+    Answer answer_convert_from_meters         = to_answer(options.convert_units);
+    Answer answer_convert_from_imperial_units = to_answer(options.convert_units);
     StepLoadingMultiple step_loading_multiple;
 
-    std::vector<ReturnData> ret;
+    std::vector<ImportedFileData> ret;
     std::string errors;
 
-    Domain::Model* extra_model = nullptr;
+    std::unique_ptr<Domain::Model> extra_model;
     {
         // We are offering the option to convert loaded meshes into multi-part objects only
         // if all meshes are loaded from non-project files and
@@ -918,14 +952,23 @@ static std::vector<ReturnData> import_files(
         // To enable converting loaded meshes into a multi-part object,
         // we need a model containing separate objects based on those meshes.
         if (can_convert_to_multipart)
-            extra_model = new Domain::Model();
+            extra_model = std::make_unique<Domain::Model>();
     }
 
-    for (const auto& path : input_file_paths) {
+    for (size_t file_index = 0; file_index < input_file_paths.size(); ++file_index) {
+        const boost::filesystem::path& path = input_file_paths[file_index];
+        if (on_progress) {
+            on_progress(
+                FileOpen::FileLoadStage::Reading,
+                {path.filename().string(), file_index, input_file_paths.size()}
+            );
+        }
+
         auto data = read_and_process_file(
             path,
             tool_count,
             dialog_provider,
+            step_settings,
             &answer_convert_from_meters,
             &answer_convert_from_imperial_units,
             input_file_paths.size() > 1 ? &step_loading_multiple : nullptr
@@ -958,7 +1001,9 @@ static std::vector<ReturnData> import_files(
         if (extra_model->objects.size() > 1) {
             extra_model->add_default_instances();
 
-            if (dialog_provider) {
+            if (options.merge_into_one_object.has_value()) {
+                convert = *options.merge_into_one_object;
+            } else if (dialog_provider) {
                 // Check if the user actually wants to apply the conversion.
                 dialog_provider->show_yesno_dialog(
                     _u8L("Multi-part object detected"),
@@ -973,8 +1018,8 @@ static std::vector<ReturnData> import_files(
 
             if (convert) {
                 // Perform a conversion and return processed model
-                convert_to_multipart_object(*extra_model, tool_count);
-                ReturnData data;
+                convert_to_multipart_object(*extra_model);
+                ImportedFileData data;
                 data.model = *extra_model;
                 ret.emplace_back(data);
             }
@@ -985,7 +1030,7 @@ static std::vector<ReturnData> import_files(
             for (const ModelObject* object : extra_model->objects) {
                 const ModelVolume& volume = *object->volumes.front();
 
-                ReturnData data;
+                ImportedFileData data;
                 data.file_name                = object->name;
                 data.file_path                = object->input_file;
                 data.mesh                     = volume.mesh();
@@ -1099,13 +1144,76 @@ static Project convert_to_project(Loaded3MF&& loaded_3mf, IMessageDialogProvider
     return project;
 }
 
-Domain::Project load_file_as_project(
+void clear_remote_bed_files(Domain::ConfigPack& config_pack, const Domain::Preset::Bundle& bundle)
+{
+    ConfigBox* printer = nullptr;
+    if (auto* fdm = std::get_if<Domain::ConfigPackFDM>(&config_pack)) {
+        printer = &fdm->printer;
+    } else if (auto* sla = std::get_if<Domain::ConfigPackSLA>(&config_pack)) {
+        printer = &sla->sla_printer_settings;
+    }
+    if (printer == nullptr) {
+        return;
+    }
+
+    const auto installed = [&bundle](const std::string& key, const std::string& value)
+    {
+        for (const auto& printer_presets : bundle.evaluated_presets | std::views::values) {
+            for (const Domain::Preset::EvaluatedPrinterPreset& printer_preset : printer_presets) {
+                if (printer_preset.preset.origin == Domain::Preset::PresetOrigin::Runtime) {
+                    continue;
+                }
+                const ConstFindResult found = printer_preset.preset.config_box().find(key);
+                if (found.item != nullptr && found.item->holds_alternative<std::string>()
+                    && found.item->get<std::string>() == value)
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+
+    for (const std::string key : {"bed_custom_texture", "bed_custom_model"}) {
+        for (ConfigItem* item : {printer->items.find(key), printer->overrides.find(key)}) {
+            if (item == nullptr || !item->holds_alternative<std::string>()) {
+                continue;
+            }
+            const std::string value = item->get<std::string>();
+            if (Utils::is_local_path(value) || installed(key, value)) {
+                continue;
+            }
+            SPDLOG_WARN("Ignoring {} \"{}\" of a project, it is not a local path.", key, value);
+            item->set(std::string{});
+        }
+    }
+}
+
+ProjectLoadData load_file_as_project(
     const boost::filesystem::path& project_file_path,
     const Domain::Preset::Bundle& bundle,
-    IMessageDialogProvider* dialog_provider
+    IMessageDialogProvider* dialog_provider,
+    const FileOpen::FileLoadProgressFn& on_progress
 )
 {
+    const auto report_stage{
+        [&on_progress, payload = FileOpen::FileLoadProgressPayload{project_file_path.filename().string()}](
+            FileOpen::FileLoadStage stage
+        )
+        {
+            if (on_progress) {
+                on_progress(stage, payload);
+            }
+        }
+    };
+
+    report_stage(FileOpen::FileLoadStage::Reading);
     Loaded3MF loaded_3mf = load_from_project(project_file_path, bundle);
+    for (Loaded3MF::ConfigContainerData& cc_data : loaded_3mf.config_containers_data) {
+        clear_remote_bed_files(cc_data.config_pack, bundle);
+    }
+
+    report_stage(FileOpen::FileLoadStage::Converting);
     if (!loaded_3mf.model.objects.empty()) {
         remove_objects_with_zero_volume(
             loaded_3mf.model,
@@ -1114,11 +1222,12 @@ Domain::Project load_file_as_project(
         );
     }
 
-    return convert_to_project(std::move(loaded_3mf), dialog_provider);
+    auto vendor_bundles = loaded_3mf.vendor_bundles;
+    return {convert_to_project(std::move(loaded_3mf), dialog_provider), vendor_bundles};
 }
 
 namespace {
-std::optional<ModelVolume::Source> volume_source_from_file_data(const ReturnData& file_data)
+std::optional<ModelVolume::Source> volume_source_from_file_data(const ImportedFileData& file_data)
 {
     if (file_data.file_path.empty()) {
         return std::nullopt;
@@ -1133,7 +1242,7 @@ std::optional<ModelVolume::Source> volume_source_from_file_data(const ReturnData
     };
 }
 
-void forget_source_paths(ReturnData& file_data)
+void forget_source_paths(ImportedFileData& file_data)
 {
     file_data.file_path.clear();
     if (!file_data.model) {
@@ -1151,20 +1260,16 @@ void forget_source_paths(ReturnData& file_data)
 }
 } // namespace
 
-ImportToSceneResult import_files_and_add_to_scene(
-    const std::vector<boost::filesystem::path>& file_paths,
-    int tool_count,
+ImportToSceneResult add_imported_files_to_scene(
+    std::vector<ImportedFileData> data,
     Scene::SceneInteractor& scene_interactor,
     const Domain::Vec2d& bed_center,
-    IMessageDialogProvider* dialog_provider,
     const ImportOptions& options
 )
 {
-    auto data = Biz::FileLoadingLogic::import_files(file_paths, dialog_provider, tool_count);
-
     ImportToSceneResult result;
     ElementRefs& added_instances = result.instances;
-    for (Biz::FileLoadingLogic::ReturnData& file_data : data) {
+    for (Biz::FileLoadingLogic::ImportedFileData& file_data : data) {
         result.geometry_only_3mf |= file_data.geometry_only_3mf;
         if (options.temporary_sources) {
             forget_source_paths(file_data);
@@ -1211,27 +1316,25 @@ ImportToSceneResult import_files_and_add_to_scene(
     return result;
 }
 
-/**
- * Load meshes from multiple source files and add them into selected object
- */
-void import_volumes_into_selected_object(
-    const std::vector<boost::filesystem::path>& file_paths,
+Domain::ElementRefs add_imported_volumes_to_selected_object(
+    std::vector<ImportedFileData> data,
     const Domain::ModelVolumeType& volume_type,
-    Scene::SceneInteractor& scene_interactor,
-    IMessageDialogProvider* dialog_provider
+    Scene::SceneInteractor& scene_interactor
 )
 {
-    auto data = Biz::FileLoadingLogic::import_files(file_paths, dialog_provider);
+    ElementRefs added_volumes;
+    const auto append = [&added_volumes](const ElementRefs& volumes)
+    { added_volumes.insert(added_volumes.end(), volumes.begin(), volumes.end()); };
 
-    for (Biz::FileLoadingLogic::ReturnData& file_data : data) {
+    for (Biz::FileLoadingLogic::ImportedFileData& file_data : data) {
         if (file_data.mesh) {
-            scene_interactor.add_volume_from_mesh(
+            append(scene_interactor.add_volume_from_mesh(
                 std::move(file_data.mesh.value()),
                 volume_type,
                 file_data.file_name,
                 SquareMatrix4d::Identity(),
                 volume_source_from_file_data(file_data)
-            );
+            ));
         } else if (file_data.model) {
             Domain::Model& model = file_data.model.value();
             if (model.objects.size() == 1 &&
@@ -1241,7 +1344,7 @@ void import_volumes_into_selected_object(
                 Domain::ModelVolume& volume_loaded = *model.objects.front()->volumes.front();
                 volume_loaded.set_type(volume_type);
                 volume_loaded.name = file_data.file_name;
-                scene_interactor.add_volume_into_selected_object(volume_loaded);
+                append(scene_interactor.add_volume_into_selected_object(volume_loaded));
                 continue;
             }
             // Convert objects from the model into separate meshes and add them for selected object
@@ -1249,18 +1352,30 @@ void import_volumes_into_selected_object(
             for (const ModelObject* object : model.objects) {
                 mesh.merge(Biz::Algorithms::ModelObject::mesh(*object));
             }
-            scene_interactor
-                .add_volume_from_mesh(std::move(mesh), volume_type, file_data.file_name);
+            append(
+                scene_interactor
+                    .add_volume_from_mesh(std::move(mesh), volume_type, file_data.file_name)
+            );
         }
     }
+
+    return added_volumes;
 }
 
 tl::expected<Domain::Model, std::string>
 read_model_from_file(const std::string& input_file, IMessageDialogProvider* dialog_provider)
 {
     const boost::filesystem::path input_file_path = boost::filesystem::path(input_file);
-    tl::expected<ReturnData, FileLoadError> processed_file =
-        read_and_process_file(input_file_path, 1, dialog_provider);
+    std::optional<StepImportSettings> step_settings{load_step_import_settings()};
+    tl::expected<ImportedFileData, FileLoadError> processed_file = read_and_process_file(
+        input_file_path,
+        1,
+        dialog_provider,
+        step_settings ? &*step_settings : nullptr
+    );
+    if (step_settings) {
+        store_step_import_settings(*step_settings);
+    }
     if (!processed_file) {
         const FileLoadError& error = processed_file.error();
         // Convert FileLoadError back to string for the public API

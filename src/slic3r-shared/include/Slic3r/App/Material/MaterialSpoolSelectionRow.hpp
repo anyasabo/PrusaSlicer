@@ -14,6 +14,8 @@ class LayoutButton;
 
 namespace Slic3r::App {
 
+class StatusIndicator;
+
 class MaterialSpoolSelectionRow :
     public Biz::DataObserver<Biz::MatDb::MatDbItem>,
     public Yoga::RectangleButton
@@ -37,7 +39,8 @@ protected:
     void action_internal() override;
 
 private:
-    void update_generic_warning();
+    void update_warning();
+    void update_status_indicator();
 
 private:
     Biz::MatDb::MatDbInteractor& m_matdb_interactor;
@@ -51,7 +54,10 @@ private:
     Yoga::ComboBox* m_preset_combobox{nullptr};
     Yoga::Item* m_bottom_row{nullptr};
     Yoga::LayoutButton* m_confirm_button{nullptr};
-    Yoga::Text* m_generic_warning{nullptr};
+    Yoga::Item* m_warning{nullptr};
+    Yoga::Text* m_warning_text{nullptr};
+    Yoga::Text* m_loaded_text{nullptr};
+    StatusIndicator* m_status{nullptr};
 };
 
 } // namespace Slic3r::App

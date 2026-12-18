@@ -42,6 +42,15 @@ public:
     void bind_renderbuffer(const Renderbuffer& b);
     void unbind_renderbuffer(const Renderbuffer& b);
 
+    /**
+     * @brief Removes a deleted buffer from the binding caches, because OpenGL may give its name to a new buffer.
+     */
+    void forget_buffer(ResourceId buffer);
+    /**
+     * @brief Removes a deleted texture from the binding cache of every texture unit.
+     */
+    void forget_texture(ResourceId texture);
+
     void* map_buffer(BufferTarget target, BufferAccess access);
     void unmap_buffer(BufferTarget target);
 
@@ -53,21 +62,32 @@ public:
     void blit_to_draw_framebuffer(const Framebuffer& fb, int width, int height, BlitFramebufferMask mask, BlitFramebufferFilter filter);
 
     void read_pixels(const Framebuffer& fb, int x, int y, int width, int height, Domain::PixelFormat format, void* pixels);
+    void read_draw_framebuffer_pixels(int x, int y, int width, int height, Domain::PixelFormat format, void* pixels);
 
     void draw(PrimitiveType primitive, size_t offset, size_t count);
     void draw_instanced(PrimitiveType primitive, size_t offset, size_t count, size_t instances_count);
+    /**
+     * @brief Draws indexed primitives whose indices are relative to the base vertex.
+     */
+    void draw_base_vertex(PrimitiveType primitive, size_t offset, size_t count, size_t base_vertex);
 
     void print_buffer_info(const char* action = nullptr);
 private:
     friend class ::Slic3r::App::Render::Geometry;
     friend class ::Slic3r::App::Render::PullGeometry;
     void activate_texture_unit(uint8_t unit);
+    void read_pixels(ResourceId fb_id, int x, int y, int width, int height, Domain::PixelFormat format, void* pixels);
+
     void bind_vertex_buffer(ResourceId vb);
     void bind_index_buffer(ResourceId ib);
 #ifdef SLIC3R_RENDER_TEXTURE_BUFFER_SUPPORTED
     void bind_texture_buffer(ResourceId tb);
 #endif // SLIC3R_RENDER_TEXTURE_BUFFER_SUPPORTED
     void bind_vao(ResourceId vao);
+    /**
+     * @brief Removes a deleted vertex array from the binding cache.
+     */
+    void forget_vao(ResourceId vao);
 
 private:
     Context& m_context;

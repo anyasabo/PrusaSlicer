@@ -25,6 +25,14 @@ struct RuntimePresets
     using HwConfigPrinterKey = std::tuple<std::string, std::string>;
     using HwConfingPrinterPrintKey = std::tuple<std::string, std::string, std::string>;
 
+    /**
+     * @brief Vendor bundles by id
+     */
+    Domain::Preset::VendorBundles vendor_bundles;
+
+    /**
+     * @brief Printer Hw Configs by id
+     */
     Domain::Preset::PrinterConfigs printer_configs;
 
     /**
@@ -67,6 +75,9 @@ struct RuntimePresets
 
 
 };
+
+/** @brief Empty runtime presets, e.g. for a hw config which isn't stored yet. */
+const RuntimePresets& no_runtime_presets();
 
 struct PresetInteractorProjectContext
 {

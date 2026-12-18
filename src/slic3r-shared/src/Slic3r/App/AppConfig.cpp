@@ -1,14 +1,19 @@
 #include "Slic3r/App/AppConfig.hpp"
+#include "Slic3r/App/AppConfigInteractor.hpp"
 
 #include "Slic3r/Semver.hpp"
 #include "Slic3r/Domain/ConfigDefUtils.hpp"
 
-#include "Slic3r/Biz/I18N/I18N.hpp"
+#include "Slic3r/Biz/AppInstance/AppInstanceUtils.hpp"
+#include "Slic3r/Biz/I18N.hpp"
 #include "Slic3r/Biz/Config/ConfigLoad.hpp"
 #include "Slic3r/Biz/Config/ConfigSerialize.hpp"
+#include "Slic3r/Biz/Network/ServiceConfig.hpp"
+#include "Slic3r/Biz/Platform/PlatformServices.hpp"
 
 #include "Slic3r/App/Scene/Camera.hpp"
 #include "Slic3r/App/Theme.hpp"
+#include "Slic3r/Biz/Network/ServerTrustStore.hpp"
 
 #include "Slic3r/Directories.hpp"
 #include "Slic3r/Log.hpp"
@@ -95,7 +100,7 @@ void appconfig_config_init_fn(Domain::ConfigDefinitions& defs)
     def->category     = Domain::ConfigItemDef::Category::AppConfig_General;
     def->option_group = Domain::ConfigItemDef::OptionGroup::AppConfig_General_Application;
     def->gui_type     = GUIType::combobox;
-    def->tooltip      = L("Controls how mouse buttons orbit, pan and select in the 3D scene");
+    def->tooltip      = L("Controls how mouse buttons orbit, pan and select in the 3D scene.");
     def->init_fn      = Domain::init_with(
         MouseNavigationScheme::PrusaSlicer,
         {
@@ -152,10 +157,22 @@ void appconfig_config_init_fn(Domain::ConfigDefinitions& defs)
     def->location = Domain::AppConfigLocation{};
     def->gui_type = GUIType::checkbox;
     def->label = L("Reverse direction of zoom with mouse wheel");
-    def->tooltip = L("If enabled, reverses the direction of zoom with mouse wheel");
+    def->tooltip = L("If enabled, reverses the direction of zoom with mouse wheel.");
     def->category = Domain::ConfigItemDef::Category::AppConfig_General;
     def->option_group = Domain::ConfigItemDef::OptionGroup::AppConfig_General_Application;
     def->init_fn = []() { return Domain::ConfigValue(false); };
+
+    def           = defs.add("scroll_wheel_changes_value", typeid(bool));
+    def->location = Domain::AppConfigLocation{};
+    def->gui_type = GUIType::checkbox;
+    def->label    = L("Scroll wheel changes value");
+    def->tooltip  = L(
+        "If enabled, the mouse scroll wheel changes the value of the input field or combo box "
+        "under the cursor."
+    );
+    def->category     = Domain::ConfigItemDef::Category::AppConfig_General;
+    def->option_group = Domain::ConfigItemDef::OptionGroup::AppConfig_General_Application;
+    def->init_fn      = []() { return Domain::ConfigValue(true); };
 
     def           = defs.add("use_free_camera", typeid(bool));
     def->location = Domain::AppConfigLocation{};
@@ -307,7 +324,7 @@ void appconfig_config_init_fn(Domain::ConfigDefinitions& defs)
     def->category     = Domain::ConfigItemDef::Category::AppConfig_General;
     def->option_group = Domain::ConfigItemDef::OptionGroup::AppConfig_General_Application;
     def->gui_type     = GUIType::combobox;
-    def->tooltip      = L("Controls rendering quality and performance of the 3D scene");
+    def->tooltip      = L("Controls rendering quality and performance of the 3D scene.");
     def->init_fn      = Domain::init_with(
         App::GraphicsQuality::High,
         {
@@ -331,7 +348,8 @@ void appconfig_config_init_fn(Domain::ConfigDefinitions& defs)
     def->tooltip =
         L("Selection of the application language.\n"
           "Note: Language selection will be applied on the next application start.");
-    def->init_fn = Domain::init_with("en");
+    def->is_revertable = false;
+    def->init_fn       = Domain::init_with("en");
 
     def = defs.add("font_size", typeid(int));
     def->location = Domain::AppConfigLocation{};
@@ -346,22 +364,116 @@ void appconfig_config_init_fn(Domain::ConfigDefinitions& defs)
     def->init_fn = []() { return Domain::ConfigValue{11}; };
 
 #ifdef SLIC3R_HAS_WEBKIT
-    def = defs.add("enable_prusa_account", typeid(bool));
+    def           = defs.add("enable_prusa_account", typeid(bool));
     def->location = Domain::AppConfigLocation{};
     def->gui_type = GUIType::checkbox;
-    def->label = L("Enable Prusa Account");
-    def->tooltip = L("Enable logging to Prusa Account, Connect tab and uploading files to Connect.");
-    def->category = Domain::ConfigItemDef::Category::AppConfig_Services;
-    def->option_group = Domain::ConfigItemDef::OptionGroup::AppConfig_Services_ServicesSetup;
-    def->init_fn = []() { return Domain::ConfigValue(false); };
+    def->label    = L("Prusa Account and Prusa Connect");
+    def->tooltip  = L(
+        "Enables signing in to Prusa Account, the Connect tab with Prusa Connect and uploading files to it."
+    );
+    def->category      = Domain::ConfigItemDef::Category::AppConfig_Services;
+    def->option_group  = Domain::ConfigItemDef::OptionGroup::AppConfig_Services_ServicesSetup;
+    def->order         = 0;
+    def->is_revertable = false;
+    def->init_fn       = []() { return Domain::ConfigValue(false); };
+
+    def           = defs.add("enable_connect_local", typeid(bool));
+    def->location = Domain::AppConfigLocation{};
+    def->gui_type = GUIType::checkbox;
+    def->label    = L("Prusa Connect (local)");
+    def->tooltip  = L(
+        "Enables signing in to your own local Prusa Connect server, the Connect tab with its printers and uploading files to it. You can set up the server in the Connect tab."
+    );
+    def->category      = Domain::ConfigItemDef::Category::AppConfig_Services;
+    def->option_group  = Domain::ConfigItemDef::OptionGroup::AppConfig_Services_ServicesSetup;
+    def->order         = 1;
+    def->is_revertable = false;
+    def->init_fn       = []() { return Domain::ConfigValue(true); };
+
+    def                = defs.add("account_service", typeid(Domain::EnumWrapper));
+    def->location      = Domain::AppConfigLocation{};
+    def->category      = Domain::ConfigItemDef::Category::Hidden;
+    def->is_revertable = false;
+    def->init_fn       = Domain::init_with(
+        AccountService::PrusaAccount,
+        {
+            {int(AccountService::None), "none", "none"},
+            {int(AccountService::PrusaAccount), "prusa_account", "prusa_account"},
+            {int(AccountService::ConnectLocal), "connect_local", "connect_local"},
+        }
+    );
+
+    def           = defs.add("account_services_split", typeid(bool));
+    def->location = Domain::AppConfigLocation{};
+    def->category = Domain::ConfigItemDef::Category::Hidden;
+    def->init_fn  = []() { return Domain::ConfigValue(false); };
+
+    def           = defs.add("account_service_migrated", typeid(bool));
+    def->location = Domain::AppConfigLocation{};
+    def->category = Domain::ConfigItemDef::Category::Hidden;
+    def->init_fn  = []() { return Domain::ConfigValue(false); };
+
+    def           = defs.add("confirm_account_service_switch", typeid(bool));
+    def->location = Domain::AppConfigLocation{};
+    def->category = Domain::ConfigItemDef::Category::Hidden;
+    def->init_fn  = []() { return Domain::ConfigValue(true); };
+
+    def           = defs.add("connect_mode", typeid(Domain::EnumWrapper));
+    def->location = Domain::AppConfigLocation{};
+    def->category = Domain::ConfigItemDef::Category::Hidden;
+    def->init_fn  = Domain::init_with(
+        Network::ServiceMode::Cloud,
+        {
+            {int(Network::ServiceMode::Cloud), "online", "online"},
+            {int(Network::ServiceMode::ConnectLocal), "offline", "offline"},
+        }
+    );
+
+    def           = defs.add("connect_local_url", typeid(std::string));
+    def->location = Domain::AppConfigLocation{};
+    def->category = Domain::ConfigItemDef::Category::Hidden;
+    def->init_fn  = []() { return Domain::ConfigValue(std::string()); };
+
+    def           = defs.add("connect_local_trust", typeid(Domain::EnumWrapper));
+    def->location = Domain::AppConfigLocation{};
+    def->category = Category::Hidden;
+    def->init_fn  = Domain::init_with(
+        Network::ServerTrustKind::System,
+        {
+            {int(Network::ServerTrustKind::System),
+             "system",
+             def->L_CONTEXT("System trust store", "Connect Local certificate")},
+            {int(Network::ServerTrustKind::PinnedKey),
+             "pinned",
+             def->L_CONTEXT(
+                 "Trusted server certificate (pinned key)",
+                 "Connect Local certificate"
+             )},
+            {int(Network::ServerTrustKind::Certificate),
+             "certificate",
+             def->L_CONTEXT("Loaded certificate", "Connect Local certificate")},
+        }
+    );
+
+    def           = defs.add("connect_local_trust_url", typeid(std::string));
+    def->location = Domain::AppConfigLocation{};
+    def->category = Category::Hidden;
+    def->init_fn  = []() { return Domain::ConfigValue(std::string()); };
+
+    def           = defs.add("connect_local_trust_pin", typeid(std::string));
+    def->location = Domain::AppConfigLocation{};
+    def->category = Category::Hidden;
+    def->init_fn  = []() { return Domain::ConfigValue(std::string()); };
 
     def = defs.add("enable_printables", typeid(bool));
     def->location = Domain::AppConfigLocation{};
     def->gui_type = GUIType::checkbox;
-    def->label = L("Enable Printables");
+    def->label = L("Printables");
     def->tooltip = L("Enable Printables tab.");
     def->category = Domain::ConfigItemDef::Category::AppConfig_Services;
     def->option_group = Domain::ConfigItemDef::OptionGroup::AppConfig_Services_ServicesSetup;
+    def->order = 2;
+    def->is_revertable = false;
     def->init_fn = []() { return Domain::ConfigValue(false); };
 #endif
 
@@ -372,7 +484,68 @@ void appconfig_config_init_fn(Domain::ConfigDefinitions& defs)
     def->tooltip = L("Let the preset updater contact online sources. When off, presets are still installed from the files that come with the application and from local sources.");
     def->category = Domain::ConfigItemDef::Category::AppConfig_Services;
     def->option_group = Domain::ConfigItemDef::OptionGroup::AppConfig_Services_General;
+    def->is_revertable = false;
     def->init_fn = []() { return Domain::ConfigValue(false); }; // off by default, so it does not fire before wizard on the first run!
+
+    def = defs.add("mcp_server_enabled", typeid(bool));
+    def->location = Domain::AppConfigLocation{};
+    def->gui_type = GUIType::checkbox;
+    def->label = L("Enable MCP server");
+    def->tooltip = L("Let AI agents running on this computer control PrusaSlicer through the "
+                     "Model Context Protocol. The server accepts connections from this computer only.");
+    def->category = Domain::ConfigItemDef::Category::AppConfig_Services;
+    def->option_group = Domain::ConfigItemDef::OptionGroup::AppConfig_Services_McpServer;
+    def->order = 0;
+    def->is_revertable = false;
+    def->init_fn = []() { return Domain::ConfigValue(false); };
+
+    def = defs.add("mcp_server_port", typeid(int));
+    def->location = Domain::AppConfigLocation{};
+    def->gui_type = GUIType::spinbox;
+    def->label = L("MCP server port");
+    def->tooltip = L("Port on which the MCP server listens. "
+                     "AI agents connect to http://127.0.0.1:PORT/mcp.");
+    def->category = Domain::ConfigItemDef::Category::AppConfig_Services;
+    def->option_group = Domain::ConfigItemDef::OptionGroup::AppConfig_Services_McpServer;
+    def->order = 1;
+    def->min = 1024;
+    def->max = 65535;
+    def->is_revertable = false;
+    // P and S are the 16th and 19th letters and 3 is for PrusaSlicer 3. IANA has not assigned it.
+    def->init_fn = []() { return Domain::ConfigValue{16193}; };
+
+    def = defs.add("mcp_server_require_key", typeid(bool));
+    def->location = Domain::AppConfigLocation{};
+    def->gui_type = GUIType::checkbox;
+    def->label = L("Require API key");
+    def->tooltip = L("AI agents must send the API key shown below. Without it, any program on this "
+                     "computer can control PrusaSlicer through the MCP server.");
+    def->category = Domain::ConfigItemDef::Category::AppConfig_Services;
+    def->option_group = Domain::ConfigItemDef::OptionGroup::AppConfig_Services_McpServer;
+    def->order = 2;
+    def->init_fn = []() { return Domain::ConfigValue(true); };
+
+    def = defs.add("enable_version_check", typeid(bool));
+    def->location = Domain::AppConfigLocation{};
+    def->gui_type = GUIType::checkbox;
+    // TRN Label of a Preferences checkbox.
+    def->label = L("Notify about new versions");
+    // TRN Tooltip of the "Notify about new versions" Preferences checkbox.
+    def->tooltip = L("Periodically check online whether a new version of PrusaSlicer, including alpha and beta versions, is available.");
+    def->category = Domain::ConfigItemDef::Category::AppConfig_Services;
+    def->option_group = Domain::ConfigItemDef::OptionGroup::AppConfig_Services_General;
+    def->is_revertable = false;
+    def->init_fn = []() { return Domain::ConfigValue(true); }; // on by default, so users who already passed the wizard are notified too (added to 3.0.0-alpha16)
+
+    def = defs.add("skipped_app_version", typeid(std::string));
+    def->location = Domain::AppConfigLocation{};
+    def->category = Domain::ConfigItemDef::Category::Hidden;
+    def->init_fn = []() { return Domain::ConfigValue(std::string()); };
+
+    def = defs.add("skipped_app_prerelease_version", typeid(std::string));
+    def->location = Domain::AppConfigLocation{};
+    def->category = Domain::ConfigItemDef::Category::Hidden;
+    def->init_fn = []() { return Domain::ConfigValue(std::string()); };
 
     def = defs.add("layout_main_left_column_width", typeid(double));
     def->location = Domain::AppConfigLocation{};
@@ -413,6 +586,7 @@ void appconfig_config_init_fn(Domain::ConfigDefinitions& defs)
     def->category = Domain::ConfigItemDef::Category::AppConfig_Services;
     def->full_width = true;
     def->option_group = Domain::ConfigItemDef::OptionGroup::AppConfig_Services_ServicesSetup;
+    def->order = 3;
     def->init_fn = []() { return Domain::ConfigValue(system_downloads_dir().string()); };
 
     // Settings for LayersDoubleSlider
@@ -520,6 +694,7 @@ void appconfig_config_init_fn(Domain::ConfigDefinitions& defs)
     def->category     = Domain::ConfigItemDef::Category::AppConfig_Services;
     def->option_group = Domain::ConfigItemDef::OptionGroup::AppConfig_Services_General;
     def->gui_type     = GUIType::combobox;
+    def->is_revertable = false;
     // TRN Label of a Preferences combobox choosing what happens when a hyperlink is clicked.
     def->label        = L("Open hyperlinks in web browser");
     // TRN Tooltip of the "Open hyperlinks in web browser" Preferences combobox.
@@ -595,9 +770,11 @@ void appconfig_config_init_fn(Domain::ConfigDefinitions& defs)
     def->location = Domain::AppConfigLocation{};
     def->gui_type = GUIType::checkbox;
     def->label = L("Enable crash reporting");
-    def->tooltip = L("Automatically send crash reports to Prusa3D when the application crashes");
+    def->tooltip = L("Automatically send crash reports to Prusa3D when the application crashes.");
     def->category = Domain::ConfigItemDef::Category::AppConfig_Services;
     def->option_group = Domain::ConfigItemDef::OptionGroup::AppConfig_Services_ServicesSetup;
+    def->order = 4;
+    def->is_revertable = false;
     def->init_fn  = []() { return Domain::ConfigValue(false); };
 #endif
 
@@ -626,6 +803,7 @@ tl::expected<std::unique_ptr<AppConfig>, std::string> AppConfig::load_appconfig(
 {
     namespace fs = boost::filesystem;
     auto app_config = std::make_unique<AppConfig>();
+    app_config->m_filename = filename;
     try {
         if (fs::exists(fs::path(filename))) {
             boost::nowide::ifstream file_stream(filename);
@@ -639,8 +817,7 @@ tl::expected<std::unique_ptr<AppConfig>, std::string> AppConfig::load_appconfig(
             if (json.contains(loc)) {
                 auto load_issues = Biz::Config::load_box(json[loc], app_config->m_app_settings);
             }
-            app_config->m_app_settings_advanced =
-                json["app_settings_advanced"].get<AppSettingsAdvanced>();
+            json["app_settings_advanced"].get_to(app_config->m_app_settings_advanced);
         }
     } catch (...) {
         return tl::unexpected(L("Unable to read application settings."));
@@ -667,6 +844,24 @@ void AppConfig::handle_legacy_config(AppConfig& app_config)
         app_config.set("favorite_params_sla_added", true);
     }
 
+#ifdef SLIC3R_HAS_WEBKIT
+    if (!app_config.get<bool>("account_services_split")) {
+        if (app_config.get<bool>("account_service_migrated")) {
+            const AccountService chosen = app_config.get<AccountService>("account_service");
+            app_config.set("enable_prusa_account", chosen == AccountService::PrusaAccount);
+        } else if (app_config.get<bool>("enable_prusa_account")
+            && app_config.get<Network::ServiceMode>("connect_mode") == Network::ServiceMode::ConnectLocal)
+        {
+            app_config.set("account_service", AccountService::ConnectLocal);
+        }
+        app_config.set("enable_connect_local", true);
+        if (app_config.get<AccountService>("account_service") == AccountService::None) {
+            app_config.set("account_service", AccountService::PrusaAccount);
+        }
+        app_config.set("account_services_split", true);
+    }
+#endif
+
     const boost::optional<Semver> semver{Semver::parse(app_config.get<std::string>("version"))};
     if (semver.has_value() && *semver < Semver("3.0.0-alpha13")) {
         app_config.set("initialized", false);
@@ -676,8 +871,11 @@ void AppConfig::handle_legacy_config(AppConfig& app_config)
 
 AppConfig::AppConfig() :
     m_defs_appconfig({Domain::AppConfigLocation{}}, appconfig_config_init_fn),
-    m_app_settings(m_defs_appconfig)
-{}
+    m_app_settings(m_defs_appconfig),
+    m_default_app_settings(m_app_settings)
+{
+    m_app_settings_advanced.changed_callback = [this] { schedule_save(); };
+}
 
 std::unique_ptr<AppConfig> AppConfig::create_app_config()
 {
@@ -688,8 +886,9 @@ std::unique_ptr<AppConfig> AppConfig::create_app_config()
     else {
         SPDLOG_ERROR("Failed to parse app config. Creating a new one from default.");
         app_config = std::make_unique<AppConfig>();
+        app_config->m_filename = appconfig_filename.string();
+        AppConfig::handle_legacy_config(*app_config);
     }
-    app_config->set_filename(appconfig_filename.string());
     return app_config;
 }
 
@@ -700,13 +899,52 @@ bool AppConfig::save() const
             nlohmann::ordered_json json;
             json[Domain::get_location_name(m_app_settings.location)] = m_app_settings;
             json["app_settings_advanced"] = m_app_settings_advanced;
-            boost::nowide::ofstream out(m_filename);
-            out << json.dump(2);
+            const std::string tmp_filename =
+                m_filename + "." + std::to_string(AppInstance::get_current_pid()) + ".tmp";
+            boost::nowide::ofstream out(tmp_filename);
+            out << json.dump(2, ' ', false, nlohmann::json::error_handler_t::replace);
+            out.close();
+            if (!out) {
+                return false;
+            }
+            boost::filesystem::rename(tmp_filename, m_filename);
         } catch (...) {
             return false;
         }
     }
     return true;
+}
+
+void AppConfig::schedule_save()
+{
+    auto& platform_services = Biz::Platform::PlatformServices::instance();
+    if (m_scheduled_save_token || !platform_services.has_timer_queue()) {
+        return;
+    }
+    m_scheduled_save_token = std::make_shared<bool>();
+    platform_services.timer_queue().set_timer(
+        std::chrono::seconds{1},
+        [this, token = std::weak_ptr{m_scheduled_save_token}]
+        {
+            if (token.expired()) {
+                return;
+            }
+            m_scheduled_save_token.reset();
+            if (!save()) {
+                SPDLOG_ERROR("Failed to save app config.");
+            }
+        }
+    );
+}
+
+void AppConfig::bind(AppConfigInteractor& interactor)
+{
+    interactor.bind(*this, m_app_settings, &m_default_app_settings);
+}
+
+std::string AppConfig::connect_local_trust_pem_path()
+{
+    return (boost::filesystem::path(data_dir()) / "connect_local_certificate.pem").string();
 }
 
 const AppSettingsAdvanced& AppConfig::app_settings_advanced() const
@@ -717,65 +955,6 @@ const AppSettingsAdvanced& AppConfig::app_settings_advanced() const
 AppSettingsAdvanced& AppConfig::app_settings_advanced()
 {
     return m_app_settings_advanced;
-}
-
-bool AppConfig::is_webkit_available() const {
-#ifdef SLIC3R_HAS_WEBKIT
-    return true;
-#else
-    return false;
-#endif
-}
-
-bool AppConfig::is_printables_enabled() const
-{
-    if (!is_webkit_available()) {
-        return false;
-    }
-    return get<bool>("enable_printables");
-}
-
-bool AppConfig::is_prusa_account_enabled() const
-{
-    if (!is_webkit_available()) {
-        return false;
-    }
-
-    return get<bool>("enable_prusa_account");
-}
-
-bool AppConfig::is_sentry_enabled() const
-{
-    if (!is_sentry_available()) {
-        return false;
-    }
-    return get<bool>("sentry");
-}
-
-bool AppConfig::is_sentry_available() const
-{
-#ifdef SLIC3R_SENTRY
-    return true;
-#else
-    return false;
-#endif
-}
-
-void
-AppConfig::record_crash(const std::string& crash_reason, const std::string& disabled_option_key)
-{
-    set("crash_reason", crash_reason);
-    set(disabled_option_key, false);
-    save();
-}
-
-void AppConfig::resolve_crash(const std::string& resolved_crash_reason, const std::string& restored_option_key)
-{
-    set("crash_reason", resolved_crash_reason);
-    if (!restored_option_key.empty()) {
-        set(restored_option_key, true);
-    }
-    save();
 }
 
 } // namespace Slic3r::App

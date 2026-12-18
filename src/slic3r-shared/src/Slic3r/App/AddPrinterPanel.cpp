@@ -10,7 +10,7 @@
 #include "Slic3r/App/Yoga/Icon.hpp"
 #include "Slic3r/App/Yoga/StackLayout.hpp"
 #include "Slic3r/App/PhysicalPrinterForm.hpp"
-#include "Slic3r/Biz/I18N/I18N.hpp"
+#include "Slic3r/Biz/I18N.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -55,8 +55,7 @@ static bool matches_search(
     const auto contains = [&needle](const std::string& text)
     { return to_lower(text).find(needle) != std::string::npos; };
 
-    return contains(entry.preset_name)
-        || contains(config.name)
+    return contains(config.name)
         || contains(config.short_name)
         || contains(config.model.base_model)
         || contains(vendor_name);
@@ -72,7 +71,7 @@ has_template_id(const AddPrinterPanel::PrinterEntry& entry, const std::string& t
 AddPrinterPanel::AddPrinterPanel(
     Biz::ProjectInteractor& project_interactor,
     std::function<void()> close,
-    std::function<void(const Biz::PhysicalPrinter::PhysicalPrinterConfig&)> add_printer
+    std::function<bool(const Biz::PhysicalPrinter::PhysicalPrinterConfig&)> add_printer
 ) :
     m_project_interactor{project_interactor},
     m_add_printer{add_printer},
@@ -99,6 +98,7 @@ AddPrinterPanel::AddPrinterPanel(
         title->set_flex_shrink(0);
 
         auto close_button{top_bar->emplace_back<LayoutButton>("", Render::Icon::TopBarCross)};
+        close_button->set_object_name("ClosePanelButton");
         close_button->set_width(22_fpx);
         close_button->set_height(22_fpx);
         close_button->callbacks().action = close;
@@ -137,6 +137,7 @@ ItemPtr AddPrinterPanel::create_printer_family(
 
     for (const PrinterEntry* entry : printers) {
         auto printer{printer_section->emplace_back<RectangleButton>()};
+        printer->set_object_name("PrinterTile");
         printer->set_flex_shrink(0);
         printer->set_content_padding(0);
         printer->callbacks().action = [this, entry]()
@@ -145,13 +146,13 @@ ItemPtr AddPrinterPanel::create_printer_family(
                 Biz::PhysicalPrinter::PhysicalPrinterConfig{
                     Biz::PhysicalPrinter::FileSystemExport{},
                     std::string{},
-                    entry->preset_name,
+                    entry->printer_config.short_name,
                     std::string{},
                     entry->printer_config
                 }
             );
             m_printer_image->set_image(get_thumbnail(entry->printer_config));
-            m_printer_name->set_text(entry->preset_name);
+            m_printer_name->set_text(entry->printer_config.short_name);
             m_stack_layout->set_current_index(1);
         };
 
@@ -179,6 +180,7 @@ ItemPtr AddPrinterPanel::create_printer_family(
 void AddPrinterPanel::emplace_vendor_button(const std::string& name, const std::string& id)
 {
     auto button{m_left_bar->emplace_back<LayoutButton>(name)};
+    button->set_object_name("VendorButton");
     button->set_content_padding({20_fpx, 10_fpx, 20_fpx, 10_fpx});
     button->set_rounding(0);
     button->set_checkable(true);
@@ -311,8 +313,8 @@ void AddPrinterPanel::create_page_details()
     m_physical_printer_form->callbacks().printer_saved =
         [this](const Biz::PhysicalPrinter::PhysicalPrinterConfig& printer)
     {
-        if (m_add_printer) {
-            m_add_printer(printer);
+        if (m_add_printer && !m_add_printer(printer)) {
+            return;
         }
         m_stack_layout->set_current_index(0);
     };
@@ -402,8 +404,7 @@ void AddPrinterPanel::rebuild_printer_families()
                 // .tools          = m_project_interactor.preset_interactor().get_tool_items(config),
                 // .sheets         = m_project_interactor.preset_interactor().get_sheet_items(config)
                 // },
-                .printer_config = config,
-                .preset_name    = evaluated.preset.name
+                .printer_config = config
             };
 
             const auto family_it{std::ranges::find_if(

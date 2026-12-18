@@ -13,8 +13,9 @@
 #include "Slic3r/Biz/Algorithms/LayerHeight.hpp"
 #include "Slic3r/Biz/Algorithms/SlaPoints.hpp"
 #include "Slic3r/Biz/Format/ProjectFileConstants.hpp"
+#include "Slic3r/Biz/Format/Store3mfException.hpp"
 #include "Slic3r/Biz/Format/VirtualExtruder.hpp"
-#include "Slic3r/Biz/I18N/I18N.hpp"
+#include "Slic3r/Biz/I18N.hpp"
 #include "Slic3r/Biz/ProjectMetadataJson.hpp"
 #include "Slic3r/Biz/Config/ConfigSerialize.hpp"
 #include "Slic3r/Biz/Config/ConfigLoad.hpp"
@@ -64,13 +65,12 @@ void write_file(ZipArchive &archive, const json &data, const char *filepath) {
     int indentation = 2; // two spaces indentation
     std::string data_str = Biz::beautify_json(data, indentation);
     if (!archive.add_entry(filepath, data_str.data(), data_str.length()))
-        throw boost::filesystem::filesystem_error( std::string() +
-            "Unable to add \"" + filepath + "\" file into archive.", {});
+        throw Store3mfException(_u8L("Unable to write the file"), archive);
 }
 
 void write_svg_file(ZipArchive &archive, const std::string &filepath, const std::string &file_data_str) {
     if(!archive.add_entry(filepath, file_data_str.c_str(), file_data_str.size()))
-        throw boost::filesystem::filesystem_error("Unable to add svg file to archive.", {});
+        throw Store3mfException(_u8L("Unable to write the file"), archive);
 }
 
 /**
@@ -489,12 +489,10 @@ void write_svg_files(ZipArchive &archive, const Domain::Model &model) {
             if (!es.svg_file.has_value())
                 continue;
             const EmbossShape::SvgFile &svg = *es.svg_file;
-            std::shared_ptr<std::string> file_data = svg.file_data; // copy pointer
-            if (file_data == nullptr && !svg.path.empty()) {
-                file_data = Biz::Emboss::read_from_disk(svg.path);
-                if (file_data == nullptr)
-                    SPDLOG_WARN("Can't load svg file from path: {}", svg.path);
-            }
+            // Store only the data already in memory (loaded from the 3MF archive or from a file the user picked).
+            // Never fall back to reading svg.path from disk: a crafted project could make us embed an arbitrary
+            // local file into the saved 3MF (PD-31239).
+            const std::shared_ptr<std::string> &file_data = svg.file_data;
             if (file_data == nullptr)
                 continue; // Text configuration do not have svg file
 
@@ -510,7 +508,8 @@ json to_json(const EmbossShape &es) {
     json result = json::object();
     // path_in_3mf .. empty mean shape is EmbossedText OR unwanted store .svg file into .3mf
     // (protection of copyRight)
-    if (es.svg_file.has_value() && !es.svg_file->path_in_3mf.empty()) {
+    // Without data, the file is not stored by write_svg_files: do not reference it (PD-31239).
+    if (es.svg_file.has_value() && !es.svg_file->path_in_3mf.empty() && es.svg_file->file_data != nullptr) {
         const EmbossShape::SvgFile &svg = *es.svg_file;
         if (!svg.path.empty())
             result[SVG_FILE_PATH] = boost::filesystem::path(svg.path).generic_string();
@@ -1121,9 +1120,37 @@ constexpr std::string_view SOURCE             = "source";            // more in 
 constexpr std::string_view CUT_INFO           = "cutInfo";           // more in CutSerialization
 constexpr std::string_view SLA_SUPPORT_POINTS = "slaSupportPoints";  // in mesh coordinates, more in SlaSupportPointsSerialization
 constexpr std::string_view SLA_DRAIN_HOLES    = "slaDrainHoles";     // in mesh coordinates, more in SlaDrainHolesSerialization
+constexpr std::string_view MIRROR             = "mirror";            // local axes the user mirrored, subset of "xyz"
 
-NamesType VOLUME_NAMES{{ID, VOLUME_UUID, VOLUME_TYPE, VOLUME_SETTINGS, SOURCE, 
-                        TEXT_CONFIGURATION, SHAPE, CUT_INFO, SLA_SUPPORT_POINTS, SLA_DRAIN_HOLES}};
+NamesType VOLUME_NAMES{{ID, VOLUME_UUID, VOLUME_TYPE, VOLUME_SETTINGS, SOURCE,
+                        TEXT_CONFIGURATION, SHAPE, CUT_INFO, SLA_SUPPORT_POINTS, SLA_DRAIN_HOLES, MIRROR}};
+
+constexpr std::string_view MIRROR_AXIS_NAMES = "xyz";
+
+std::string mirror_axes_to_json(const Domain::MirrorAxes& mirror_axes)
+{
+    std::string result;
+    for (size_t i = 0; i < 3; ++i)
+        if (mirror_axes.axes[i])
+            result += MIRROR_AXIS_NAMES[i];
+    return result;
+}
+
+bool mirror_axes_from_json(const json& volume_json, Domain::MirrorAxes& mirror_axes, Read3mfIssues& collected_issues)
+{
+    std::string axes;
+    if (!from_json(volume_json, MIRROR, axes, collected_issues, RT::project_volume_mirror_issue))
+        return false;
+    for (const char axis : axes) {
+        const size_t index = MIRROR_AXIS_NAMES.find(axis);
+        if (index == std::string_view::npos) {
+            collected_issues.add_issue(Read3mfIssue(RT::project_volume_mirror_issue, std::string("unknown axis"), axes));
+            return false;
+        }
+        mirror_axes.axes[index] = true;
+    }
+    return true;
+}
 
 using VolumeTypeToName = boost::bimap<ModelVolumeType, std::string_view>;
 const VolumeTypeToName volume_type_to_name = boost::assign::list_of<VolumeTypeToName::relation>
@@ -1164,6 +1191,8 @@ json volumes_to_json(const ModelVolumePtrs &volumes, const VolumeToObjectid &v2i
             add(volume_json, SLA_SUPPORT_POINTS, SlaSupportPointsSerialization::to_json(volume.sla_support_points));
         if (!volume.sla_drain_holes.empty())
             add(volume_json, SLA_DRAIN_HOLES, SlaDrainHolesSerialization::to_json(volume.sla_drain_holes));
+        if (volume.mirror_axes().any())
+            volume_json[MIRROR] = mirror_axes_to_json(volume.mirror_axes());
         if (!volume_json.empty())
             volumes_json.push_back(std::move(volume_json));
     }
@@ -1205,13 +1234,17 @@ void load_volume(const json &volume_json, const VolumeMap &volume_map, Read3mfIs
     }
 
     
-    for (ModelVolume* mv : mvs) {
-        Domain::VolumeSettings volume_settings;
-        auto issues = Biz::Config::load_box(volume_json[VOLUME_SETTINGS], volume_settings);
-        mv->volume_settings = volume_settings;
-        if (! issues.empty()) {
-            // TODO Handle errors.
-            // RT issue = RT::project_volume_config_issue;
+    // Volume settings without any override are serialized as an empty object, which is not stored.
+    if (const auto settings_it = volume_json.find(VOLUME_SETTINGS);
+        settings_it != volume_json.end() && settings_it->is_object()) {
+        for (ModelVolume* mv : mvs) {
+            Domain::VolumeSettings volume_settings;
+            auto issues = Biz::Config::load_box(*settings_it, volume_settings);
+            mv->volume_settings = volume_settings;
+            if (! issues.empty()) {
+                // TODO Handle errors.
+                // RT issue = RT::project_volume_config_issue;
+            }
         }
     }
   
@@ -1283,6 +1316,11 @@ void load_volume(const json &volume_json, const VolumeMap &volume_map, Read3mfIs
         for (ModelVolume *mv : mvs)
             mv->sla_drain_holes = holes;
     }
+
+    if (Domain::MirrorAxes mirror_axes; mirror_axes_from_json(volume_json, mirror_axes, collected_issues)) {
+        for (ModelVolume *mv : mvs)
+            mv->set_mirror_axes(mirror_axes);
+    }
 }
 } // namespace VolumeSerialization
 
@@ -1298,7 +1336,7 @@ json ranges_to_json(const Domain::LayerConfigRanges &ranges) {
 
     json result = json::array();
     for (const auto &[range, config] : ranges) {
-        ASSERT(is_valid_layer_height_range(range));
+        DEBUG_ASSERT(is_valid_layer_height_range(range));
         json config_json = nlohmann::ordered_json(config);
         if (config_json.empty()) {
             // A range without any override is still a valid range.

@@ -1,7 +1,7 @@
 #include "Slic3r/Biz/PrintHost/PrintHostPrusaLinkStorage.hpp"
 
 #include "Slic3r/Log.hpp"
-#include "Slic3r/Biz/I18N/I18N.hpp"
+#include "Slic3r/Biz/I18N.hpp"
 
 #include "fmt/format.h"
 #include <nlohmann/json.hpp>
@@ -111,7 +111,9 @@ bool PrintHostPrusaLinkStorage::set_auth(Network::IHttp* http, std::string& err_
 
     switch (auth->auth_type) {
     case Domain::PrintHostAuthType::ApiKey:
-        http->header("X-Api-Key", auth->api_key);
+        if (!auth->api_key.empty()) {
+            http->header("X-Api-Key", auth->api_key);
+        }
         break;
     case Domain::PrintHostAuthType::Digest:
         http->auth_digest(auth->username, auth->password);

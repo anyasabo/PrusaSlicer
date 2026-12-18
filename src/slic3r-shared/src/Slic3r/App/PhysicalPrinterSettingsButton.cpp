@@ -5,7 +5,8 @@
 #include "Slic3r/App/Yoga/Text.hpp"
 #include "Slic3r/App/Yoga/Tooltip.hpp"
 
-#include "Slic3r/Biz/I18N/I18N.hpp"
+#include "Slic3r/App/ConnectServiceName.hpp"
+#include "Slic3r/Biz/I18N.hpp"
 #include "Slic3r/Biz/Preset/PresetInteractor.hpp"
 
 #include "fmt/format.h"
@@ -100,7 +101,7 @@ void PhysicalPrinterSettingsButton::update()
 
     if (const auto* upload = std::get_if<Biz::PhysicalPrinter::ConnectUpload>(&m_state->payload)) {
         set_connect_indicator(upload->state);
-        set_visible_cog(false);
+        set_visible_cog(!Biz::PhysicalPrinter::has_unresolved_model(*m_state));
         set_visible_bin(false);
     } else {
         set_connect_indicator(std::nullopt);
@@ -138,10 +139,14 @@ void PhysicalPrinterSettingsButton::update_tooltip()
     }
     if (Biz::PhysicalPrinter::has_unresolved_model(*m_state)) {
         tooltip += "\n"
-            + Biz::_u8L(
-                       "Prusa Connect did not provide the printer model, it is unknown which "
-                       "printer preset belongs to this printer."
-            );
+            + fmt::format(
+                  // TRN Tooltip of a Connect printer that did not report its model, {} is the name
+                  fmt::runtime(Biz::_u8L(
+                      "{} did not provide the printer model, it is unknown which printer preset "
+                      "belongs to this printer."
+                  )),
+                  connect_service_name()
+              );
     }
     set_tooltip(tooltip);
 }

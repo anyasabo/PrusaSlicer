@@ -35,6 +35,7 @@
 #include "Slic3r/Biz/Platform/JobManager/JobManager.hpp"
 #include "Slic3r/Biz/Platform/PlatformServices.hpp"
 #include "Slic3r/Biz/Utils/SetDiff.hpp"
+#include "Slic3r/Biz/I18N.hpp"
 #include "Slic3r/Directories.hpp"
 #include "Slic3r/Domain/BedInstance.hpp"
 #include "Slic3r/Domain/Types.hpp"
@@ -316,6 +317,11 @@ void SceneInteractor::on_selected_project_changed(size_t index)
     m_selected_project_id = index;
 }
 
+void SceneInteractor::on_project_removed(SelectionId project_id)
+{
+    m_projects.erase(project_id);
+}
+
 void SceneInteractor::on_selected_config_container_changed(Domain::SelectionId project_id, Domain::SelectionId container_id)
 {
     DEBUG_ASSERT(project_id == m_selected_project_id);
@@ -354,18 +360,19 @@ void SceneInteractor::set_object_selection(const ObjectSelection& raw_selection)
     set_object_selection(raw_selection, m_selected_project_id);
 }
 
-void SceneInteractor::set_object_selection(
+ObjectSelection SceneInteractor::normalized_object_selection(
     const ObjectSelection& raw_selection,
-    Domain::SelectionId project_id) 
+    Domain::SelectionId project_id
+) const
 {
     const auto it = m_projects.find(project_id);
     ASSERT(it != m_projects.end());
 
     ObjectSelection selection = raw_selection;
-    normalize_object_selection(selection);
+    normalize_object_selection(selection, project_id);
 
-    auto& project_context = it->second;
-    ObjectSelection sel{.mode = selection.mode, .anchor = selection.anchor};
+    const auto& project_context = it->second;
+    ObjectSelection sel{.mode = selection.mode};
     for (const auto& e : selection.elements) {
         if (e.has_instance() || e.is_wipe_tower()) {
             sel.elements.push_back(e);
@@ -378,6 +385,18 @@ void SceneInteractor::set_object_selection(
     }
 
     DEBUG_ASSERT(sel.is_valid());
+    return sel;
+}
+
+void SceneInteractor::set_object_selection(
+    const ObjectSelection& raw_selection,
+    Domain::SelectionId project_id) 
+{
+    const auto it = m_projects.find(project_id);
+    ASSERT(it != m_projects.end());
+
+    auto& project_context = it->second;
+    const ObjectSelection sel = normalized_object_selection(raw_selection, project_id);
 
     if (project_context.object_selection == sel) {
         return;
@@ -460,14 +479,14 @@ Domain::ElementRefs SceneInteractor::selected_volumes_with_shear() const
             const Domain::ElementRef ref{element.object_id, 0, element.volume_id};
             const Domain::ModelVolume* volume{m_workbench.project(m_selected_project_id)
                                                   .find_volume_by_id(ref.object_id, ref.volume_id)};
-            if (has_shear(volume->get_matrix().matrix())) {
+            if (has_shear(volume->right_handed_matrix().matrix())) {
                 result.push_back(ref);
             }
         } else {
             ASSERT(element.has_instance());
             for (const Domain::ModelVolume* volume : instance->get_object()->volumes) {
                 const Domain::ElementRef ref{element.object_id, 0, volume->id().id};
-                if (has_shear(volume->get_matrix().matrix())) {
+                if (has_shear(volume->right_handed_matrix().matrix())) {
                     result.push_back(ref);
                 }
             }
@@ -586,10 +605,13 @@ bool SceneInteractor::reload_object_selection_reference_frame(SelectionReference
     return changed;
 }
 
-void SceneInteractor::normalize_object_selection(ObjectSelection& selection) const
+void SceneInteractor::normalize_object_selection(
+    ObjectSelection& selection,
+    Domain::SelectionId project_id
+) const
 {
-    ASSERT(m_selected_project_id != Domain::INVALID_ID);
-    const auto it = m_projects.find(m_selected_project_id);
+    ASSERT(project_id != Domain::INVALID_ID);
+    const auto it = m_projects.find(project_id);
     ASSERT(it != m_projects.end());
 
     selection.mode = SelectionMode::Volume;
@@ -780,7 +802,7 @@ ElementRefs SceneInteractor::add_new_objects(const std::vector<Domain::ModelObje
     return new_instances;
 }
 
-void SceneInteractor::add_volume_from_mesh(
+Domain::ElementRefs SceneInteractor::add_volume_from_mesh(
     TriangleMesh&& mesh,
     Domain::ModelVolumeType volume_type,
     const std::string& name,
@@ -820,19 +842,23 @@ void SceneInteractor::add_volume_from_mesh(
     set_object_selection({SelectionMode::Volume, updated});
     for (const auto& bed_ref : changes.updated_beds)
         invoke_slicing_input_changed(bed_ref);
+
+    return updated;
 }
 
-void SceneInteractor::add_volume_into_selected_object(const Domain::ModelVolume& volume)
+Domain::ElementRefs SceneInteractor::add_volume_into_selected_object(
+    const Domain::ModelVolume& volume
+)
 {
     const ObjectSelection& sel = object_selection();
     ASSERT(sel.mode == SelectionMode::Volume || sel.only_single_object());
-    add_volume(m_selected_project_id, sel.elements[0].instance_id,
+    return add_volume(m_selected_project_id, sel.elements[0].instance_id,
         [&volume](Domain::ModelObject& object){
             return object.add_volume(volume);
         });
 }
 
-void SceneInteractor::add_volume(
+Domain::ElementRefs SceneInteractor::add_volume(
     Domain::SelectionId project_id,
     Domain::SelectionId instance_id,
     const std::function<Domain::ModelVolume*(Domain::ModelObject&)>& factory
@@ -854,7 +880,8 @@ void SceneInteractor::add_volume(
         Domain::ElementRef(obj->id().id, instance_id, volume->id().id)
     };
 
-    auto changes = m_bed_tracking.update_instances_bed_placement(p, updated);
+    // All instances of the object share the new volume.
+    auto changes = m_bed_tracking.update_instances_bed_placement(p, obj->instances);
     invoke_listeners<ISceneChangedListener>([&](auto* l) {
         l->on_volume_added(project_id, updated, changes);
     });
@@ -862,6 +889,8 @@ void SceneInteractor::add_volume(
 
     for (const auto& bed_ref : changes.updated_beds)
         invoke_slicing_input_changed(bed_ref);
+
+    return updated;
 }
 
 void SceneInteractor::set_selected_volume_type(Domain::ModelVolumeType volume_type)
@@ -1172,7 +1201,7 @@ ElementRefs SceneInteractor::change_volume_meshes(VolumeMeshReplacements&& repla
     for (size_t object_id : object_ids)
         project.find_object_by_id(object_id)->invalidate_bounding_box();
 
-    const auto changes = m_bed_tracking.update_instances_bed_placement(project, updated_ids);
+    const auto changes = update_elements_bed_placement(updated_ids, true, true);
     invoke_listeners<ISceneChangedListener>(
         [&removed_ids, &updated_ids, &changes, project_id = m_selected_project_id](auto* l)
         {
@@ -1369,6 +1398,11 @@ void SceneInteractor::modify_layer_config_ranges(
 )
 {
     this->modify_object_and_update_beds(object_ref, modifier);
+
+    invoke_listeners<ISceneChangedListener>(
+        [&](ISceneChangedListener* listener)
+        { listener->on_layer_config_ranges_changed(m_selected_project_id, object_ref); }
+    );
 }
 
 void SceneInteractor::edit_name(const Domain::ElementRef& id, const std::string& new_name)
@@ -1694,7 +1728,11 @@ void SceneInteractor::extract_selected_instances()
 
 bool SceneInteractor::can_extract_selected_instances() const
 {
-    const Biz::Scene::ObjectSelection& selection = object_selection();
+    return can_extract_instances(object_selection());
+}
+
+bool SceneInteractor::can_extract_instances(const ObjectSelection& selection) const
+{
     if (!selection.empty()
         && selection.mode == Slic3r::Biz::Scene::SelectionMode::Instance
         && selection.only_single_object())
@@ -1880,6 +1918,7 @@ void SceneInteractor::merge_selection_into_object()
     }
     ASSERT(!instances.empty());
     Domain::ModelObject* new_object = Biz::Algorithms::ModelObject::merge(instances);
+    new_object->name                      = _u8L("Merged");
 
     delete_selected_elements();
     notify_listener_on_objects({new_object});
@@ -2907,6 +2946,123 @@ void SceneInteractor::set_element_transforms(const SceneInteractor::ElementTrans
             }
         );
     }
+}
+
+static Transform3d reflection_through(const Vec3d& center, const Transform3d& reflection)
+{
+    return Eigen::Translation3d(center) * reflection * Eigen::Translation3d(-center);
+}
+
+static Transform3d reflection_in_instance_frame(
+    const SelectionReferenceFrame frame,
+    const ModelInstance& instance,
+    const ModelVolume& volume,
+    const Vec3d& center,
+    const Transform3d& reflection
+)
+{
+    const Transform3d instance_inverse{instance.get_matrix().inverse()};
+    switch (frame) {
+    case SelectionReferenceFrame::Volume: {
+        const Transform3d volume_trafo{volume.get_matrix()};
+        return volume_trafo
+            * reflection_through(volume_trafo.inverse() * instance_inverse * center, reflection)
+            * volume_trafo.inverse();
+    }
+    case SelectionReferenceFrame::Instance:
+        return reflection_through(instance_inverse * center, reflection);
+    case SelectionReferenceFrame::Bed:
+        return instance_inverse * reflection_through(center, reflection) * instance.get_matrix();
+    }
+    UNREACHABLE();
+    return Transform3d::Identity();
+}
+
+void SceneInteractor::mirror_selection(const Domain::Axis axis)
+{
+    const std::optional<SelectionExtents> extents{selection_bounding_box()};
+    if (!extents) {
+        return;
+    }
+    const Vec3d center{extents->oriented_bounding_box().center};
+    const SelectionReferenceFrame frame{object_selection_reference_frame()};
+    Project& project{m_workbench.project(m_selected_project_id)};
+
+    Domain::MirrorAxes flip;
+    flip.flip(axis);
+    const Transform3d reflection{flip.matrix()};
+
+    ElementTransforms transforms;
+    std::set<size_t> bed_mirrored_objects;
+    auto mirror_volume = [&](const ModelInstance& instance,
+                             ModelVolume& volume,
+                             const Transform3d& local_reflection) {
+        const ElementRef ref{instance.get_object()->id().id, 0, volume.id().id};
+        if (transforms.contains(ref)) {
+            return;
+        }
+        transforms[ref] = (local_reflection * volume.get_matrix()).matrix();
+        Domain::MirrorAxes axes{volume.mirror_axes()};
+        axes.flip(axis);
+        volume.set_mirror_axes(axes);
+    };
+
+    for (const ElementRef& element : object_selection().elements) {
+        if (element.is_wipe_tower()) {
+            continue;
+        }
+        ModelInstance* instance{
+            project.find_instance_by_id(element.object_id, element.instance_id)
+        };
+        if (!instance) {
+            continue;
+        }
+        if (element.has_volume()) {
+            ModelVolume* volume{project.find_volume_by_id(element.object_id, element.volume_id)};
+            ASSERT(volume);
+            mirror_volume(
+                *instance,
+                *volume,
+                reflection_in_instance_frame(frame, *instance, *volume, center, reflection)
+            );
+            continue;
+        }
+        if (frame == SelectionReferenceFrame::Bed) {
+            transforms[ElementRef{element.object_id, element.instance_id}] =
+                (reflection_through(center, reflection) * instance->get_matrix() * reflection)
+                    .matrix();
+            bed_mirrored_objects.insert(element.object_id);
+            for (ModelVolume* volume : instance->get_object()->volumes) {
+                mirror_volume(*instance, *volume, reflection);
+            }
+            continue;
+        }
+        for (ModelVolume* volume : instance->get_object()->volumes) {
+            mirror_volume(
+                *instance,
+                *volume,
+                reflection_in_instance_frame(frame, *instance, *volume, center, reflection)
+            );
+        }
+    }
+
+    for (const size_t object_id : bed_mirrored_objects) {
+        const ModelObject* object{project.find_object_by_id(object_id)};
+        ASSERT(object);
+        for (const ModelInstance* other : object->instances) {
+            const ElementRef ref{object_id, other->id().id};
+            if (transforms.contains(ref)) {
+                continue;
+            }
+            const Vec3d pivot{Biz::Algorithms::BoundingBox::center(
+                Biz::Algorithms::ModelObject::instance_bounding_box(*object, *other)
+            )};
+            transforms[ref] =
+                (reflection_through(pivot, reflection) * other->get_matrix() * reflection).matrix();
+        }
+    }
+
+    set_element_transforms(transforms);
 }
 
 void SceneInteractor::transform_selection(

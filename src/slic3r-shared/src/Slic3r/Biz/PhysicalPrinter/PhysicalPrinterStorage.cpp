@@ -38,6 +38,10 @@ void PhysicalPrinterStorage::load_all()
     boost::system::error_code ec;
     fs::directory_iterator it(dir_path, ec);
 
+    if (ec == boost::system::errc::no_such_file_or_directory) {
+        SPDLOG_INFO("No Physical Printer Configurations stored yet.");
+        return;
+    }
     if (ec) {
         SPDLOG_ERROR("Failed to load Physical Printer Configurations: {}", ec.message());
         return;
@@ -132,7 +136,7 @@ void PhysicalPrinterStorage::save_one(const std::string& uuid)
     }
     try {
         nlohmann::ordered_json json = printer_to_json(it->second);
-        out << json.dump(2);
+        out << json.dump(2, ' ', false, nlohmann::json::error_handler_t::replace);
     } catch (...) {
         SPDLOG_ERROR("Failed to write physical printer in json file: {}", full_path.string());
     }

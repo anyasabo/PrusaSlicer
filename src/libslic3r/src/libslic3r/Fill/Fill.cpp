@@ -189,8 +189,6 @@ std::vector<SurfaceFill> group_fills(const Layer &layer)
                     if (surface.is_solid()) {
                         if (surface.is_top()) {
                             params.extrusion_role = ExtrusionRole::TopSolidInfill;
-                        } else if (surface.surface_type == stSolidOverBridge) {
-                            params.extrusion_role = ExtrusionRole::InfillOverBridge;
                         } else {
                             params.extrusion_role = ExtrusionRole::SolidInfill;
                         }
@@ -201,12 +199,20 @@ std::vector<SurfaceFill> group_fills(const Layer &layer)
 		        params.bridge_angle = float(surface.bridge_angle);
 		        params.angle 		= float(deg2rad(region_config.get<double>("fill_angle")));
 
-		        // Calculate the actual flow we'll be using for this infill.
-		        params.bridge = is_bridge || Fill::use_bridge_flow(params.pattern);
-				params.flow   = params.bridge ?
-					// Always enable thick bridges for internal bridges.
-					layerm.bridging_flow(extrusion_role, surface.is_bridge() && ! surface.is_external()) :
-					layerm.flow(extrusion_role, (surface.thickness == -1) ? layer.height : surface.thickness);
+                const BridgeType bridge_type{
+                    surface.is_bridge() && !surface.is_external() ?
+                        BridgeType::Internal :
+                        BridgeType::External
+                };
+
+                // Calculate the actual flow we'll be using for this infill.
+                params.bridge = is_bridge || Fill::use_bridge_flow(params.pattern);
+                params.flow   = params.bridge ?
+                      layerm.bridging_flow(extrusion_role, bridge_type) :
+                      layerm.flow(
+                        extrusion_role,
+                        (surface.thickness == -1) ? layer.height : surface.thickness
+                    );
 
 				// Calculate flow spacing for infill pattern generation.
 		        if (surface.is_solid() || is_bridge) {
@@ -346,12 +352,11 @@ std::vector<SurfaceFill> group_fills(const Layer &layer)
 
     // Use Domain::InfillPattern::ipEnsuring pattern for all internal Solids.
     {
-        for (size_t surface_fill_id = 0; surface_fill_id < surface_fills.size(); ++surface_fill_id)
-            if (SurfaceFill &fill = surface_fills[surface_fill_id];
-                    fill.surface.surface_type == stInternalSolid
-                    || fill.surface.surface_type == stSolidOverBridge) {
+        for (SurfaceFill& fill : surface_fills) {
+            if (fill.surface.surface_type == stInternalSolid) {
                 fill.params.pattern = Domain::InfillPattern::ipEnsuring;
             }
+        }
     }
 
     return surface_fills;
@@ -466,8 +471,11 @@ static void insert_fills_into_islands(Layer &layer, uint32_t fill_region_id, uin
 
 void Layer::clear_fills()
 {
-    for (LayerRegion *layerm : m_regions)
+    for (LayerRegion* layerm : m_regions) {
         layerm->m_fills.clear();
+        layerm->m_fills_without_speed_limits.clear();
+    }
+
     for (LayerSlice &lslice : lslices_ex)
 		for (LayerIsland &island : lslice.islands)
 			island.fills.clear();

@@ -9,7 +9,7 @@
 #include "Slic3r/App/Yoga/LayoutButton.hpp"
 #include "Slic3r/App/Yoga/ToggleButton.hpp"
 #include "Slic3r/App/Yoga/Validator.hpp"
-#include "Slic3r/Biz/I18N/I18N.hpp"
+#include "Slic3r/Biz/I18N.hpp"
 
 namespace Slic3r::App::Lua {
 
@@ -201,6 +201,7 @@ PluginDialog::PluginDialog(
     const Domain::FontList& fonts,
     const std::string& default_font_name
 ) :
+    Dialog("PluginDialog"),
     m_process_function(std::move(process_function)),
     m_fonts(fonts),
     m_default_font_name(default_font_name)

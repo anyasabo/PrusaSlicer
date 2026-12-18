@@ -17,6 +17,10 @@ namespace Slic3r::Domain {
 struct ConfigItemDef;
 }
 
+namespace Slic3r::App::Yoga {
+class Text;
+}
+
 namespace Slic3r::App {
 
 class Navigator;
@@ -43,7 +47,7 @@ private:
     Navigator& m_navigator;
     std::optional<std::string> m_key;
 
-    Yoga::Text* m_title{nullptr};
+    Yoga::LayoutButton* m_title{nullptr};
     Yoga::Text* m_description{nullptr};
     ValueTable* m_table{nullptr};
 };

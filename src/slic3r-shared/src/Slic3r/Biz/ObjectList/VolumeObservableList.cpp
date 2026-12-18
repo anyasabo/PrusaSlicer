@@ -1,6 +1,7 @@
 #include "Slic3r/Biz/ObjectList/VolumeObservableList.hpp"
 
 #include "Slic3r/Biz/ProjectInteractor.hpp"
+#include "Slic3r/Biz/Scene/MeshErrors.hpp"
 #include "Slic3r/Biz/Scene/SceneInteractor.hpp"
 
 #include "Slic3r/Domain/ModelObject.hpp"
@@ -13,12 +14,14 @@ VolumeObservableList::VolumeObservableList(
     Biz::ProjectInteractor& project_interactor,
     size_t project_id,
     size_t object_id,
-    std::optional<size_t> config_container_id
+    std::optional<size_t> config_container_id,
+    std::optional<size_t> bed_id
 ) :
     m_project_interactor(project_interactor),
     m_project_id(project_id),
     m_object_id(object_id),
-    m_config_container_id(config_container_id)
+    m_config_container_id(config_container_id),
+    m_bed_id(bed_id)
 {
     update_data();
 }
@@ -63,7 +66,9 @@ void VolumeObservableList::update_data()
                 volume->is_text(),
                 volume->is_svg(),
                 selected,
-                m_config_container_id
+                m_config_container_id,
+                m_bed_id,
+                Scene::has_remaining_mesh_errors(*volume)
             );
         }
     }
@@ -88,6 +93,15 @@ void VolumeObservableList::refresh_name(size_t volume_id)
     const IndexRange index_range(std::distance(m_items.begin(), it));
     this->invoke_listeners<IListObserver<Volume>>(
         [index_range](auto* l) { l->on_updated(index_range); }
+    );
+}
+
+bool VolumeObservableList::has_remaining_mesh_errors() const
+{
+    return std::any_of(
+        m_items.begin(),
+        m_items.end(),
+        [](const Volume& volume) { return volume.has_remaining_mesh_errors; }
     );
 }
 

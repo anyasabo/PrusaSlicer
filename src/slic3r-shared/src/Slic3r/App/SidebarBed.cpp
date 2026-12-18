@@ -3,6 +3,7 @@
 #include "Slic3r/App/Yoga/Text.hpp"
 #include "Slic3r/App/PrinterSettingsButton.hpp"
 #include "Slic3r/App/Yoga/ComboBox.hpp"
+#include "Slic3r/App/ExtruderListForm.hpp"
 #include "Slic3r/App/Navigator.hpp"
 #include "Slic3r/App/Material/MaterialSelectionDialog.hpp"
 #include "Slic3r/App/Material/MaterialSettingsDialog.hpp"
@@ -12,7 +13,7 @@
 #include "Slic3r/App/PrinterAdvancedSettingsDialog.hpp"
 
 #include "Slic3r/Biz/ProjectInteractor.hpp"
-#include "Slic3r/Biz/I18N/I18N.hpp"
+#include "Slic3r/Biz/I18N.hpp"
 #include "Slic3r/Biz/Preset/PresetSelectionCheck.hpp"
 
 #include "Slic3r/App/AppServices.hpp"
@@ -38,7 +39,7 @@ SidebarBed::SidebarBed(Biz::ProjectInteractor& project_interactor, Navigator& na
 
     m_advanced_dialog =
         emplace_back<PrinterAdvancedSettingsDialog>(project_interactor, m_navigator);
-    m_advanced_dialog->attach_to_item(this, Position::Left);
+    m_advanced_dialog->attach_to_item(this, Position::Left, 10_fpx, AlignU::Start);
 
     m_color_mix_dialog = emplace_back<ColorMix::ColorMixDialog>(project_interactor, m_navigator);
 
@@ -49,9 +50,6 @@ SidebarBed::SidebarBed(Biz::ProjectInteractor& project_interactor, Navigator& na
     set_gap(15_fpx);
     set_min_width(220);
     set_flex_shrink(0.f);
-
-    m_material_button_group = std::make_shared<ButtonGroup>();
-    m_material_button_group->set_always_checked(false);
 
     m_bed_name = emplace_back<Text>("Unkown");
     m_bed_name->set_margin(Paddings(0.f, -5.f, 0.f, 0.f));
@@ -100,6 +98,7 @@ SidebarBed::SidebarBed(Biz::ProjectInteractor& project_interactor, Navigator& na
         Render::Icon::Cog,
         Biz::_u8L("Preset settings")
     );
+    button_advanced_setting->set_object_name("PrinterPresetSettingsButton");
     button_advanced_setting->set_background_color(Platform::Color::ButtonTransparent);
     button_advanced_setting->set_content_padding(5_fpx);
     button_advanced_setting->callbacks().action = [this]
@@ -115,26 +114,7 @@ SidebarBed::SidebarBed(Biz::ProjectInteractor& project_interactor, Navigator& na
     m_advanced_dialog->callbacks().closed = [button_advanced_setting]
     { button_advanced_setting->set_checked(false); };
 
-    m_color_mix_dialog->attach_to_center();
-
-    m_color_mix_button = preset_row->emplace_back<LayoutButton>(std::string{},
-        Render::Icon::Palette,
-        Biz::_u8L("Color mix settings")
-    );
-    m_color_mix_button->set_background_color(Platform::Color::ButtonTransparent);
-    m_color_mix_button->set_content_padding(5_fpx);
-    m_color_mix_button->callbacks().action = [this]
-    {
-        if (m_color_mix_dialog->opened()) {
-            m_navigator.set_opened_dialog(nullptr);
-        } else {
-            m_navigator.set_opened_dialog(m_color_mix_dialog);
-        }
-    };
-    m_color_mix_dialog->callbacks().opened = [this] { m_color_mix_button->set_checked(true); };
-    m_color_mix_dialog->callbacks().closed = [this] { m_color_mix_button->set_checked(false); };
-
-    this->update_color_mix_visibility();
+    m_color_mix_dialog->attach_to_item(this, Position::Left, 10_fpx, AlignU::Start);
 
     m_printer_settings_dialog
         ->attach_to_item(m_logical_printer_button, Position::Left, 40_fpx, AlignU::Start);
@@ -163,69 +143,60 @@ SidebarBed::SidebarBed(Biz::ProjectInteractor& project_interactor, Navigator& na
         }
     };
 
-    m_list_view = emplace_back<MaterialListView>(MaterialListViewFactory{
-        std::weak_ptr<ButtonGroup>(m_material_button_group),
-        [this](size_t index)
-        {
-            m_material_selection_dialog->set_material_index(index);
-            m_material_selection_dialog->material_settings_dialog().set_current_tab(index);
-            if (!m_material_selection_dialog->material_settings_dialog().opened()) {
-                m_navigator.set_opened_dialog(
-                    &m_material_selection_dialog->material_settings_dialog()
-                );
-            }
-        },
-        [toggle_printer_settings_dialog, this](size_t index)
-        {
-            toggle_printer_settings_dialog();
-            if (const Biz::PhysicalPrinter::PhysicalPrinterConfig* physical_printer =
-                    m_project_interactor.physical_printer_interactor()
-                        .selected_physical_printer_data())
-            {
-                m_printer_settings_dialog->select_page_settings(*physical_printer);
-            }
-        },
-        m_project_interactor
-    });
-    m_list_view->set_source_list(&m_project_interactor.preset_interactor().material_presets());
-    m_list_view->set_orientation(Orientation::Vertical);
-    m_list_view->set_gap(5_fpx);
-
-    m_material_selection_dialog->attach_to_item(m_list_view, Position::Left, 40_fpx, AlignU::Start);
-    m_material_selection_dialog->callbacks().closed = [this]()
+    m_extruder_list_form = emplace_back<ExtruderListForm>(m_project_interactor, m_navigator);
+    m_extruder_list_form->callbacks().color_mix_requested = [this]
+    { m_navigator.set_opened_dialog(m_color_mix_dialog->opened() ? nullptr : m_color_mix_dialog); };
+    m_color_mix_dialog->callbacks().opened = [this]
+    { m_extruder_list_form->set_color_mix_checked(true); };
+    m_color_mix_dialog->callbacks().closed = [this]
+    { m_extruder_list_form->set_color_mix_checked(false); };
+    m_extruder_list_form->callbacks().material_selected = [this](std::optional<size_t> index)
     {
-        for (AbstractButton* button : m_material_button_group->buttons()) {
-            button->set_checked(false);
+        if (!index.has_value()) {
+            m_navigator.set_opened_dialog(nullptr);
+            return;
+        }
+        m_material_selection_dialog->set_material_index(*index);
+        m_material_selection_dialog->material_settings_dialog().set_current_tab(*index);
+        if (!m_material_selection_dialog->opened()) {
+            m_navigator.set_opened_dialog(m_material_selection_dialog);
         }
     };
+    m_extruder_list_form->callbacks().material_settings_requested = [this](size_t index)
+    {
+        m_material_selection_dialog->set_material_index(index);
+        m_material_selection_dialog->material_settings_dialog().set_current_tab(index);
+        if (!m_material_selection_dialog->material_settings_dialog().opened()) {
+            m_navigator.set_opened_dialog(&m_material_selection_dialog->material_settings_dialog());
+        }
+    };
+    m_extruder_list_form->callbacks().nozzle_requested =
+        [toggle_printer_settings_dialog, this](size_t)
+    {
+        toggle_printer_settings_dialog();
+        if (const Biz::PhysicalPrinter::PhysicalPrinterConfig* physical_printer =
+                m_project_interactor.physical_printer_interactor().selected_physical_printer_data())
+        {
+            m_printer_settings_dialog->select_page_settings(*physical_printer);
+        }
+    };
+
+    m_material_selection_dialog
+        ->attach_to_item(m_extruder_list_form, Position::Left, 40_fpx, AlignU::Start);
+    m_material_selection_dialog->callbacks().closed = [this]()
+    { m_extruder_list_form->select_material(std::nullopt); };
 
     m_material_selection_dialog->material_selection_callbacks().advanced_settings_tab_opened =
         [this](size_t current_index)
     {
         if (m_material_selection_dialog->opened()) {
-            dynamic_cast<AbstractButton*>(m_list_view->get_item(current_index))->set_checked(true);
+            m_extruder_list_form->select_material(current_index);
             m_material_selection_dialog->set_material_index(current_index);
         }
     };
 
-    m_material_button_group->callbacks().action = [this](AbstractButton* action_button)
-    {
-        if (action_button->checked()) {
-            m_material_selection_dialog->set_material_index(
-                m_list_view->index_of(action_button).value()
-            );
-            m_material_selection_dialog->material_settings_dialog().set_current_tab(
-                m_list_view->index_of(action_button).value()
-            );
-            if (!m_material_selection_dialog->opened()) {
-                m_navigator.set_opened_dialog(m_material_selection_dialog);
-            }
-        } else {
-            m_navigator.set_opened_dialog(nullptr);
-        }
-    };
-
     m_purging_volumes_button = emplace_back<LayoutButton>(Biz::_u8L("Purging volumes"));
+    m_purging_volumes_button->set_object_name("PurgingVolumesButton");
     m_purging_volumes_button->callbacks().action = [this]()
     {
         Biz::ProjectSettingsInteractor& psi  = m_project_interactor.project_settings_interactor();
@@ -273,6 +244,7 @@ void SidebarBed::on_list_selection_changed(Domain::SelectionId new_selection)
     }
 
     update_printer_button();
+    refresh_preset_combobox_label_color();
 }
 
 void SidebarBed::on_selected_bed_instances_changed(
@@ -296,11 +268,13 @@ void SidebarBed::on_selected_bed_instances_changed(
     m_bed_name->set_text(bed_instance->name());
 }
 
-void SidebarBed::refresh_printer_label_color()
+void SidebarBed::refresh_preset_combobox_label_color()
 {
     bool is_modified_preset =
         m_project_interactor.preset_interactor().printer_cbi().config_box_list().lock()->is_dirty();
-    m_logical_printer_button->set_printer_name(m_selected_printer_preset_name, is_modified_preset);
+    m_preset_combo_box->set_label_color(m_theme->color_imgui(
+        is_modified_preset ? Platform::Color::AccentTertiary : Platform::Color::Text
+    ));
 }
 
 void SidebarBed::update_color_mix_visibility()
@@ -313,8 +287,6 @@ void SidebarBed::update_color_mix_visibility()
         can_mix_colors = config_container.print_technology() == Domain::PrinterTechnology::FFF
             && config_container.selected_preset().hw_config.material_slot_count() > 1;
     }
-
-    m_color_mix_button->set_visible(can_mix_colors);
 
     if (!can_mix_colors && m_color_mix_dialog->opened()) {
         m_navigator.set_opened_dialog(nullptr);
@@ -349,21 +321,17 @@ void SidebarBed::update_printer_button()
         preset_interactor.printer_presets().selected_index()
     );
 
-    const bool is_modified_preset = preset_interactor.is_printer_preset_selected_and_dirty(
-        preset_item.hw_printer_config_id,
-        preset_item.id
-    );
-
     const Biz::PhysicalPrinter::PhysicalPrinterConfig* physical_printer =
         m_project_interactor.physical_printer_interactor().selected_physical_printer_data();
 
-    m_selected_printer_preset_name = physical_printer
+    std::string selected_printer_name = physical_printer
         ? Biz::PhysicalPrinter::ui_name(*physical_printer)
         : preset_item.ui_preset_name();
-    m_logical_printer_button->set_printer_name(m_selected_printer_preset_name, is_modified_preset);
+    m_logical_printer_button->set_printer_name(selected_printer_name);
     m_logical_printer_button->set_visible_cog(
         !physical_printer
-        || (!physical_printer->is_runtime && !Biz::PhysicalPrinter::is_connect_printer(*physical_printer))
+        || (!physical_printer->is_runtime
+            && !Biz::PhysicalPrinter::has_unresolved_model(*physical_printer))
     );
     const auto* connect_upload = physical_printer
         ? std::get_if<Biz::PhysicalPrinter::ConnectUpload>(&physical_printer->payload)
@@ -375,7 +343,7 @@ void SidebarBed::update_printer_button()
     m_logical_printer_button->set_tooltip(
         fmt::format(
             "{}\n{}\n{}",
-            m_selected_printer_preset_name,
+            selected_printer_name,
             preset_item.ui_preset_name(),
             preset_item.ui_hw_config_name()
         )
@@ -415,12 +383,12 @@ void SidebarBed::on_preset_value_changed(
         }
     }
 
-    refresh_printer_label_color();
+    refresh_preset_combobox_label_color();
 }
 
 void SidebarBed::on_preset_bundles_reloaded()
 {
-    refresh_printer_label_color();
+    refresh_preset_combobox_label_color();
 }
 
 void SidebarBed::on_hw_item_selection_changed(
@@ -446,6 +414,12 @@ void SidebarBed::on_preset_selection_changed(
     update_color_mix_visibility();
     if (m_project_interactor.selected_project_id() == project_id) {
         update_purging_volumes_button_visibility();
+        // the same preset can be reselected, e.g. when its unsaved changes are discarded
+        if (m_project_interactor.selected_config_container_id() == config_container_id
+            && type == Biz::Preset::PresetItemType::PrinterPreset)
+        {
+            refresh_preset_combobox_label_color();
+        }
     }
 }
 

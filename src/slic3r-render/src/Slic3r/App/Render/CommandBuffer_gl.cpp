@@ -41,7 +41,11 @@ void CommandBuffer::set_clear_values(const RgbaF& clear_color, double clear_dept
 {
     glClearColor(clear_color.r, clear_color.g, clear_color.b, clear_color.a);
     glCheck();
+#if SLIC3R_OPENGL_ES
+    glClearDepthf(static_cast<float>(clear_depth));
+#else
     glClearDepth(clear_depth);
+#endif
     glCheck();
 }
 
@@ -120,7 +124,11 @@ void CommandBuffer::set_cull_face_mode(CullFaceMode mode)
 
 void CommandBuffer::set_multisampling_enabled(bool enabled)
 {
+#if !SLIC3R_OPENGL_ES
     GL::setEnabled(GL_MULTISAMPLE, enabled);
+#else
+    (void)enabled;
+#endif
 }
 
 void CommandBuffer::bind_texture(uint8_t unit, const Texture& t)
@@ -194,10 +202,22 @@ void CommandBuffer::read_pixels(const Framebuffer& fb, int x, int y, int width, 
     m_device.get_internal_as<GL::GLDeviceInternal>().read_pixels(fb, x, y, width, height, format, pixels);
 }
 
+void CommandBuffer::read_draw_framebuffer_pixels(int x, int y, int width, int height, Domain::PixelFormat format, void* pixels)
+{
+    m_device.get_internal_as<GL::GLDeviceInternal>().read_draw_framebuffer_pixels(x, y, width, height, format, pixels);
+}
+
 void CommandBuffer::draw(PrimitiveType primitive, size_t offset, size_t count)
 {
     auto& device = m_device.get_internal_as<GL::GLDeviceInternal>();
     device.draw(primitive, offset, count == 0 ? m_bound_geometry_element_size : count);
+}
+
+void CommandBuffer::
+    draw_base_vertex(PrimitiveType primitive, size_t offset, size_t count, size_t base_vertex)
+{
+    auto& device = m_device.get_internal_as<GL::GLDeviceInternal>();
+    device.draw_base_vertex(primitive, offset, count, base_vertex);
 }
 
 void CommandBuffer::draw_instanced(PrimitiveType primitive, size_t offset, size_t count, size_t instances_count)
@@ -213,19 +233,23 @@ void CommandBuffer::submit()
 }
 
 void CommandBuffer::begin_debug_group(const std::string& message) {
+#if !SLIC3R_OPENGL_ES
     // glPushDebugGroup is OpenGL 4.3, OpenGL version @ Mac is 4.1
     if (glPushDebugGroup == nullptr)
         return;
     // The cost of this should be negligible
     static int id = 0;
     glPushDebugGroup(GL_DEBUG_SOURCE_APPLICATION, id++, message.size(), message.data());
+#endif
 }
 
 void CommandBuffer::end_debug_group() {
+#if !SLIC3R_OPENGL_ES
     // glPopDebugGroup is OpenGL 4.3, OpenGL version @ Mac is 4.1
     if (glPopDebugGroup == nullptr)
         return;
     glPopDebugGroup();
+#endif
 }
 
 }

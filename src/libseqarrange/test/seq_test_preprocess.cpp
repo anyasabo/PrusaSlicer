@@ -21,7 +21,9 @@
 #include <vector>
 #include "libslic3r/ExPolygon.hpp"
 #include "libslic3r/Geometry/ConvexHull.hpp"
-#include "libslic3r/SVG.hpp"
+#include "Slic3r/Biz/Algorithms/SVG.hpp"
+#include "Slic3r/Biz/Algorithms/Point.hpp"
+#include "Slic3r/Biz/Algorithms/Polygon.hpp"
 
 #include <z3++.h>
 
@@ -46,7 +48,7 @@ using namespace Sequential;
 
 
 #define SCALE_FACTOR                  50000.0
-//#define SEG_GENERATE_SVG
+
 
 /*----------------------------------------------------------------*/
 
@@ -74,9 +76,12 @@ static Polygon scale_UP(const Polygon &polygon, double x_pos, double y_pos)
     Polygon poly = polygon;
 
     for (unsigned int i = 0; i < poly.points.size(); ++i)
-    {	
-	poly.points[i] = Point(poly.points[i].x() * SCALE_FACTOR + x_pos * SCALE_FACTOR,
-			       poly.points[i].y() * SCALE_FACTOR + y_pos * SCALE_FACTOR);
+    {
+        using Slic3r::Biz::Algorithms::Point::round;
+	    poly.points[i] = Point(round(Vec2d{
+            poly.points[i].x() * SCALE_FACTOR + x_pos * SCALE_FACTOR,
+			poly.points[i].y() * SCALE_FACTOR + y_pos * SCALE_FACTOR
+        }).cast<coord_t>());
     }
 
     return poly;
@@ -106,17 +111,13 @@ TEST_CASE("Preprocessing test 1", "[Sequential Arrangement Preprocessing]")
     }
     REQUIRE(!test_polygons.empty());
 
-    #ifdef SEG_GENERATE_SVG
+    for (unsigned int i = 0; i < test_polygons.size(); ++i)
     {
-	for (unsigned int i = 0; i < test_polygons.size(); ++i)
-	{
-	    SVG preview_svg("preprocess_test_1.svg");
-	    Polygon display_polygon = scale_UP(test_polygons[i], 1000, 1000);
-	    preview_svg.draw(display_polygon, "blue");
-	    preview_svg.Close();
-	}
+	Biz::Algorithms::SVG::SVG preview_svg("preprocess_test_1.svg");
+	Polygon display_polygon = scale_UP(test_polygons[i], 1000, 1000);
+	preview_svg.draw(display_polygon, "blue");
+	preview_svg.Close();
     }
-    #endif
     #ifdef DEBUG
     finish = clock();
     #endif
@@ -153,7 +154,7 @@ void preprocessing_test_2(void)
     {
 	Polygon scale_down_polygon;
 	scaleDown_PolygonForSequentialSolver(PRUSA_PART_POLYGONS[i], scale_down_polygon);
-	scale_down_polygon.make_counter_clockwise();
+	Slic3r::Biz::Algorithms::Polygon::make_counter_clockwise(scale_down_polygon);
 	polygons.push_back(scale_down_polygon);
 	unreachable_polygons.push_back(scale_down_polygon);
     }
@@ -209,10 +210,8 @@ void preprocessing_test_2(void)
 		}
 	    }
 	    #endif
-
-	    #ifdef SEG_GENERATE_SVG
-	    SVG preview_svg("preprocess_test_2.svg");
-	    #endif
+	
+	    Biz::Algorithms::SVG::SVG preview_svg("preprocess_test_2.svg");
 
 	    if (!unreachable_polygons.empty())
 	    {
@@ -240,98 +239,90 @@ void preprocessing_test_2(void)
 		    Polygon display_unreachable_polygon = scale_UP(unreachable_polygons[decided_polygons[i]],
 								   poly_positions_X[decided_polygons[i]].as_double(),
 								   poly_positions_Y[decided_polygons[i]].as_double());
-		    #ifdef SEG_GENERATE_SVG
-		    preview_svg.draw(display_unreachable_polygon, "lightgrey");
-		    #endif
+		    preview_svg.draw(display_unreachable_polygon, "lightgrey");   
 		}
 	    }	    
 
-            #ifdef SEG_GENERATE_SVG
+	    for (unsigned int i = 0; i < decided_polygons.size(); ++i)
 	    {
-		for (unsigned int i = 0; i < decided_polygons.size(); ++i)
+		Polygon display_polygon = scale_UP(polygons[decided_polygons[i]],
+						   poly_positions_X[decided_polygons[i]].as_double(),
+						   poly_positions_Y[decided_polygons[i]].as_double());
+		
+		string color;
+		
+		switch(i)
 		{
-		    Polygon display_polygon = scale_UP(polygons[decided_polygons[i]],
-						       poly_positions_X[decided_polygons[i]].as_double(),
-						       poly_positions_Y[decided_polygons[i]].as_double());
-		    
-		    string color;
-		    
-		    switch(i)
-		    {
-		    case 0:
-		    {
-			color = "green";
-			break;
-		    }
-		    case 1:
-		    {
-			color = "blue";
-			break;
-		    }
-		    case 2:
-		    {
-			color = "red";	    
-			break;
-		    }
-		    case 3:
-		    {
-			color = "grey";	    
-			break;
-		    }
-		    case 4:
-		    {
-			color = "cyan";
-			break;
-		    }
-		    case 5:
-		    {
-			color = "magenta";
-			break;
-		    }
-		    case 6:
-		    {
-			color = "yellow";
-			break;
-		    }
-		    case 7:
-		    {
-			color = "black";
-			break;
-		    }
-		    case 8:
-		    {
-			color = "indigo";
-			break;
-		    }
-		    case 9:
-		    {
-			color = "olive";
-			break;
-		    }
-		    case 10:
-		    {
-			color = "aqua";
-			break;
-		    }
-		    case 11:
-		    {
-			color = "violet";
-			break;
-		    }			    	    	    
-		    default:
-		    {
-			break;
-		    }
-		    }
-		    
-		    preview_svg.draw(display_polygon, color);
+		case 0:
+		{
+		    color = "green";
+		    break;
 		}
+		case 1:
+		{
+		    color = "blue";
+		    break;
+		}
+		case 2:
+		{
+		    color = "red";	    
+		    break;
+		}
+		case 3:
+		{
+		    color = "grey";	    
+		    break;
+		}
+		case 4:
+		{
+		    color = "cyan";
+		    break;
+		}
+		case 5:
+		{
+		    color = "magenta";
+		    break;
+		}
+		case 6:
+		{
+		    color = "yellow";
+		    break;
+		}
+		case 7:
+		{
+		    color = "black";
+		    break;
+		}
+		case 8:
+		{
+		    color = "indigo";
+		    break;
+		}
+		case 9:
+		{
+		    color = "olive";
+		    break;
+		}
+		case 10:
+		{
+		    color = "aqua";
+		    break;
+		}
+		case 11:
+		{
+		    color = "violet";
+		    break;
+		}			    	    	    
+		default:
+		{
+		    break;
+		}
+		}
+		
+		preview_svg.draw(display_polygon, color);
 	    }
-	    #endif
-
-            #ifdef SEG_GENERATE_SVG	    
+	    
 	    preview_svg.Close();
-	    #endif
 	}
 	else
 	{
@@ -425,28 +416,24 @@ TEST_CASE("Preprocessing test 3", "[Sequential Arrangement Preprocessing]")
 						SEQ_UNREACHABLE_POLYGON_NOZZLE_LEVEL_MK3S,
 						nozzle_unreachable_polygons);
 	    REQUIRE(nozzle_unreachable_polygons.size() > 0);
+	    
+	    Biz::Algorithms::SVG::SVG preview_svg("preprocess_test_3.svg");
 
-            #ifdef SEG_GENERATE_SVG
+	    for (unsigned int j = 0; j < SEQ_UNREACHABLE_POLYGON_NOZZLE_LEVEL_MK3S.size(); ++j)
 	    {
-		SVG preview_svg("prepro	cess_test_3.svg");
-
-		for (unsigned int j = 0; j < SEQ_UNREACHABLE_POLYGON_NOZZLE_LEVEL_MK3S.size(); ++j)
-		{
-		    preview_svg.draw(SEQ_UNREACHABLE_POLYGON_NOZZLE_LEVEL_MK3S[j], "lightgrey");
-		}
-		
-		if (!nozzle_unreachable_polygons.empty())
-		{
-		    for (unsigned int j = 0; j < nozzle_unreachable_polygons.size(); ++j)
-		    {
-			preview_svg.draw(nozzle_unreachable_polygons[j], "lightgrey");		    
-		    }		
-		}
-		preview_svg.draw(PRUSA_PART_POLYGONS[p], "blue");
-		
-		preview_svg.Close();
+		preview_svg.draw(SEQ_UNREACHABLE_POLYGON_NOZZLE_LEVEL_MK3S[j], "lightgrey");
 	    }
-	    #endif
+	    
+	    if (!nozzle_unreachable_polygons.empty())
+	    {
+		for (unsigned int j = 0; j < nozzle_unreachable_polygons.size(); ++j)
+		{
+		    preview_svg.draw(nozzle_unreachable_polygons[j], "lightgrey");		    
+		}		
+	    }
+	    preview_svg.draw(PRUSA_PART_POLYGONS[p], "blue");
+	
+	    preview_svg.Close();
 	}
 
 	{
@@ -457,28 +444,24 @@ TEST_CASE("Preprocessing test 3", "[Sequential Arrangement Preprocessing]")
 					    SEQ_UNREACHABLE_POLYGON_NOZZLE_LEVEL_MK3S,
 					    nozzle_unreachable_polygons);
 	    REQUIRE(nozzle_unreachable_polygons.size() > 0);	    
+	    
+	    Biz::Algorithms::SVG::SVG preview_svg("preprocess_test_3.svg");	    
 
-	    #ifdef SEG_GENERATE_SVG
+	    for (unsigned int j = 0; j < SEQ_UNREACHABLE_POLYGON_NOZZLE_LEVEL_MK3S.size(); ++j)
 	    {
-		SVG preview_svg("preprocess_test_3.svg");	    
-		
-		for (unsigned int j = 0; j < SEQ_UNREACHABLE_POLYGON_NOZZLE_LEVEL_MK3S.size(); ++j)
-		{
-		    preview_svg.draw(SEQ_UNREACHABLE_POLYGON_NOZZLE_LEVEL_MK3S[j], "lightgrey");
-		}
-		
-		if (!nozzle_unreachable_polygons.empty())
-		{
-		    for (unsigned int j = 0; j < nozzle_unreachable_polygons.size(); ++j)
-		    {
-			preview_svg.draw(nozzle_unreachable_polygons[j], "lightgrey");		    
-		    }		
-		}
-		preview_svg.draw(PRUSA_PART_POLYGONS[p], "red");
-		
-		preview_svg.Close();
+		preview_svg.draw(SEQ_UNREACHABLE_POLYGON_NOZZLE_LEVEL_MK3S[j], "lightgrey");
 	    }
-	    #endif
+	
+	    if (!nozzle_unreachable_polygons.empty())
+	    {
+		for (unsigned int j = 0; j < nozzle_unreachable_polygons.size(); ++j)
+		{
+		    preview_svg.draw(nozzle_unreachable_polygons[j], "lightgrey");		    
+		}		
+	    }
+	    preview_svg.draw(PRUSA_PART_POLYGONS[p], "red");
+	
+	    preview_svg.Close();
 	}
 
 	{
@@ -489,28 +472,24 @@ TEST_CASE("Preprocessing test 3", "[Sequential Arrangement Preprocessing]")
 					       SEQ_UNREACHABLE_POLYGON_EXTRUDER_LEVEL_MK3S,
 					       extruder_unreachable_polygons);
 	    REQUIRE(extruder_unreachable_polygons.size() > 0);
+	    
+	    Biz::Algorithms::SVG::SVG preview_svg("preprocess_test_3.svg");
 
-            #ifdef SEG_GENERATE_SVG
+	    for (unsigned int j = 0; j < SEQ_UNREACHABLE_POLYGON_EXTRUDER_LEVEL_MK3S.size(); ++j)
 	    {
-		SVG preview_svg("preprocess_test_3.svg");
-		
-		for (unsigned int j = 0; j < SEQ_UNREACHABLE_POLYGON_EXTRUDER_LEVEL_MK3S.size(); ++j)
-		{
-		    preview_svg.draw(SEQ_UNREACHABLE_POLYGON_EXTRUDER_LEVEL_MK3S[j], "lightgrey");
-		}
-		
-		if (!extruder_unreachable_polygons.empty())
-		{
-		    for (unsigned int j = 0; j < extruder_unreachable_polygons.size(); ++j)
-		    {
-			preview_svg.draw(extruder_unreachable_polygons[j], "lightgrey");		    
-		    }		
-		}
-		preview_svg.draw(PRUSA_PART_POLYGONS[p], "green");
-	
-		preview_svg.Close();
+		preview_svg.draw(SEQ_UNREACHABLE_POLYGON_EXTRUDER_LEVEL_MK3S[j], "lightgrey");
 	    }
-	    #endif
+	    
+	    if (!extruder_unreachable_polygons.empty())
+	    {
+		for (unsigned int j = 0; j < extruder_unreachable_polygons.size(); ++j)
+		{
+		    preview_svg.draw(extruder_unreachable_polygons[j], "lightgrey");		    
+		}		
+	    }
+	    preview_svg.draw(PRUSA_PART_POLYGONS[p], "green");
+	
+	    preview_svg.Close();
 	}
 
 	{
@@ -521,28 +500,24 @@ TEST_CASE("Preprocessing test 3", "[Sequential Arrangement Preprocessing]")
 					    SEQ_UNREACHABLE_POLYGON_EXTRUDER_LEVEL_MK3S,
 					    extruder_unreachable_polygons);
 	    REQUIRE(extruder_unreachable_polygons.size() > 0);	    
+	    
+	    Biz::Algorithms::SVG::SVG preview_svg("preprocess_test_3.svg");	    
 
-	    #ifdef SEG_GENERATE_SVG
+	    for (unsigned int j = 0; j < SEQ_UNREACHABLE_POLYGON_EXTRUDER_LEVEL_MK3S.size(); ++j)
 	    {
-		SVG preview_svg("preprocess_test_3.svg");	    
-		
-		for (unsigned int j = 0; j < SEQ_UNREACHABLE_POLYGON_EXTRUDER_LEVEL_MK3S.size(); ++j)
-		{
-		    preview_svg.draw(SEQ_UNREACHABLE_POLYGON_EXTRUDER_LEVEL_MK3S[j], "lightgrey");
-		}
-		
-		if (!extruder_unreachable_polygons.empty())
-		{
-		    for (unsigned int j = 0; j < extruder_unreachable_polygons.size(); ++j)
-		    {
-			preview_svg.draw(extruder_unreachable_polygons[j], "lightgrey");		    
-		    }		
-		}
-		preview_svg.draw(PRUSA_PART_POLYGONS[p], "magenta");
-		
-		preview_svg.Close();
+		preview_svg.draw(SEQ_UNREACHABLE_POLYGON_EXTRUDER_LEVEL_MK3S[j], "lightgrey");
 	    }
-	    #endif
+	
+	    if (!extruder_unreachable_polygons.empty())
+	    {
+		for (unsigned int j = 0; j < extruder_unreachable_polygons.size(); ++j)
+		{
+		    preview_svg.draw(extruder_unreachable_polygons[j], "lightgrey");		    
+		}		
+	    }
+	    preview_svg.draw(PRUSA_PART_POLYGONS[p], "magenta");
+	
+	    preview_svg.Close();
 	}
 
 	{
@@ -553,28 +528,24 @@ TEST_CASE("Preprocessing test 3", "[Sequential Arrangement Preprocessing]")
 					       SEQ_UNREACHABLE_POLYGON_HOSE_LEVEL_MK3S,
 					       hose_unreachable_polygons);
 	    REQUIRE(hose_unreachable_polygons.size() > 0);
+		    
+	    Biz::Algorithms::SVG::SVG preview_svg("preprocess_test_3.svg");
 
-	    #ifdef SEG_GENERATE_SVG
+	    for (unsigned int j = 0; j < SEQ_UNREACHABLE_POLYGON_HOSE_LEVEL_MK3S.size(); ++j)
 	    {
-		SVG preview_svg("preprocess_test_3.svg");
-		
-		for (unsigned int j = 0; j < SEQ_UNREACHABLE_POLYGON_HOSE_LEVEL_MK3S.size(); ++j)
-		{
-		    preview_svg.draw(SEQ_UNREACHABLE_POLYGON_HOSE_LEVEL_MK3S[j], "lightgrey");
-		}
-		
-		if (!hose_unreachable_polygons.empty())
-		{
-		    for (unsigned int j = 0; j < hose_unreachable_polygons.size(); ++j)
-		    {
-			preview_svg.draw(hose_unreachable_polygons[j], "lightgrey");		    
-		    }		
-		}
-		preview_svg.draw(PRUSA_PART_POLYGONS[p], "yellow");
-		
-		preview_svg.Close();
+		preview_svg.draw(SEQ_UNREACHABLE_POLYGON_HOSE_LEVEL_MK3S[j], "lightgrey");
 	    }
-	    #endif
+	    
+	    if (!hose_unreachable_polygons.empty())
+	    {
+		for (unsigned int j = 0; j < hose_unreachable_polygons.size(); ++j)
+		{
+		    preview_svg.draw(hose_unreachable_polygons[j], "lightgrey");		    
+		}		
+	    }
+	    preview_svg.draw(PRUSA_PART_POLYGONS[p], "yellow");
+	
+	    preview_svg.Close();
 	}
 
 	{
@@ -585,28 +556,24 @@ TEST_CASE("Preprocessing test 3", "[Sequential Arrangement Preprocessing]")
 					    SEQ_UNREACHABLE_POLYGON_HOSE_LEVEL_MK3S,
 					    hose_unreachable_polygons);
 	    REQUIRE(hose_unreachable_polygons.size() > 0);
+	    
+	    Biz::Algorithms::SVG::SVG preview_svg("preprocess_test_3.svg");	    
 
-            #ifdef SEG_GENERATE_SVG
+	    for (unsigned int j = 0; j < SEQ_UNREACHABLE_POLYGON_HOSE_LEVEL_MK3S.size(); ++j)
 	    {
-		SVG preview_svg("preprocess_test_3.svg");	    
-		
-		for (unsigned int j = 0; j < SEQ_UNREACHABLE_POLYGON_HOSE_LEVEL_MK3S.size(); ++j)
-		{
-		    preview_svg.draw(SEQ_UNREACHABLE_POLYGON_HOSE_LEVEL_MK3S[j], "lightgrey");
-		}
-		
-		if (!hose_unreachable_polygons.empty())
-		{
-		    for (unsigned int j = 0; j < hose_unreachable_polygons.size(); ++j)
-		    {
-			preview_svg.draw(hose_unreachable_polygons[j], "lightgrey");		    
-		    }		
-		}
-		preview_svg.draw(PRUSA_PART_POLYGONS[p], "orange");
-		
-		preview_svg.Close();
+		preview_svg.draw(SEQ_UNREACHABLE_POLYGON_HOSE_LEVEL_MK3S[j], "lightgrey");
 	    }
-	    #endif
+	
+	    if (!hose_unreachable_polygons.empty())
+	    {
+		for (unsigned int j = 0; j < hose_unreachable_polygons.size(); ++j)
+		{
+		    preview_svg.draw(hose_unreachable_polygons[j], "lightgrey");		    
+		}		
+	    }
+	    preview_svg.draw(PRUSA_PART_POLYGONS[p], "orange");
+	
+	    preview_svg.Close();
 	}
 
 	{
@@ -617,28 +584,24 @@ TEST_CASE("Preprocessing test 3", "[Sequential Arrangement Preprocessing]")
 					       SEQ_UNREACHABLE_POLYGON_GANTRY_LEVEL_MK3S,
 					       gantry_unreachable_polygons);
 	    REQUIRE(gantry_unreachable_polygons.size() > 0);
+	    
+	    Biz::Algorithms::SVG::SVG preview_svg("preprocess_test_3.svg");
 
-	    #ifdef SEG_GENERATE_SVG
+	    for (unsigned int j = 0; j < SEQ_UNREACHABLE_POLYGON_GANTRY_LEVEL_MK3S.size(); ++j)
 	    {
-		SVG preview_svg("preprocess_test_3.svg");
-		
-		for (unsigned int j = 0; j < SEQ_UNREACHABLE_POLYGON_GANTRY_LEVEL_MK3S.size(); ++j)
-		{
-		    preview_svg.draw(SEQ_UNREACHABLE_POLYGON_GANTRY_LEVEL_MK3S[j], "lightgrey");
-		}
-		
-		if (!gantry_unreachable_polygons.empty())
-		{
-		    for (unsigned int j = 0; j < gantry_unreachable_polygons.size(); ++j)
-		    {
-			preview_svg.draw(gantry_unreachable_polygons[j], "lightgrey");		    
-		    }		
-		}
-		preview_svg.draw(PRUSA_PART_POLYGONS[p], "grey");
-		
-		preview_svg.Close();
+		preview_svg.draw(SEQ_UNREACHABLE_POLYGON_GANTRY_LEVEL_MK3S[j], "lightgrey");
 	    }
-	    #endif
+	    
+	    if (!gantry_unreachable_polygons.empty())
+	    {
+		for (unsigned int j = 0; j < gantry_unreachable_polygons.size(); ++j)
+		{
+		    preview_svg.draw(gantry_unreachable_polygons[j], "lightgrey");		    
+		}		
+	    }
+	    preview_svg.draw(PRUSA_PART_POLYGONS[p], "grey");
+	
+	    preview_svg.Close();
 	}
 
 	{
@@ -649,29 +612,25 @@ TEST_CASE("Preprocessing test 3", "[Sequential Arrangement Preprocessing]")
 					    SEQ_UNREACHABLE_POLYGON_GANTRY_LEVEL_MK3S,
 					    gantry_unreachable_polygons);
 	    REQUIRE(gantry_unreachable_polygons.size() > 0);	    
+	    
+	    Biz::Algorithms::SVG::SVG preview_svg("preprocess_test_3.svg");	    
 
-	    #ifdef SEG_GENERATE_SVG
+	    for (unsigned int j = 0; j < SEQ_UNREACHABLE_POLYGON_GANTRY_LEVEL_MK3S.size(); ++j)
 	    {
-		SVG preview_svg("preprocess_test_3.svg");	    
-		
-		for (unsigned int j = 0; j < SEQ_UNREACHABLE_POLYGON_GANTRY_LEVEL_MK3S.size(); ++j)
-		{
-		    preview_svg.draw(SEQ_UNREACHABLE_POLYGON_GANTRY_LEVEL_MK3S[j], "lightgrey");
-		}
-		
-		if (!gantry_unreachable_polygons.empty())
-		{
-		    for (unsigned int j = 0; j < gantry_unreachable_polygons.size(); ++j)
-		    {
-			preview_svg.draw(gantry_unreachable_polygons[j], "lightgrey");		    
-		    }		
-		}
-		preview_svg.draw(PRUSA_PART_POLYGONS[p], "black");
-		
-		preview_svg.Close();
+		preview_svg.draw(SEQ_UNREACHABLE_POLYGON_GANTRY_LEVEL_MK3S[j], "lightgrey");
 	    }
-	    #endif
-	}	
+	
+	    if (!gantry_unreachable_polygons.empty())
+	    {
+		for (unsigned int j = 0; j < gantry_unreachable_polygons.size(); ++j)
+		{
+		    preview_svg.draw(gantry_unreachable_polygons[j], "lightgrey");		    
+		}		
+	    }
+	    preview_svg.draw(PRUSA_PART_POLYGONS[p], "black");
+	
+	    preview_svg.Close();
+	}			
     }    
     #ifdef DEBUG
     finish = clock();
@@ -779,10 +738,8 @@ void preprocessing_test_4(void)
 		}
 	    }
 	    #endif
-
-	    #ifdef SEG_GENERATE_SVG
-	    SVG preview_svg("preprocess_test_4.svg");
-	    #endif
+	
+	    Biz::Algorithms::SVG::SVG preview_svg("preprocess_test_4.svg");
 
 	    if (!unreachable_polygons.empty())
 	    {
@@ -812,95 +769,89 @@ void preprocessing_test_4(void)
 			Polygon display_unreachable_polygon = scale_UP(unreachable_polygons[decided_polygons[i]][j],
 								       poly_positions_X[decided_polygons[i]].as_double(),
 								       poly_positions_Y[decided_polygons[i]].as_double());
-			#ifdef SEG_GENERATE_SVG
-			preview_svg.draw(display_unreachable_polygon, "lightgrey");
-			#endif
+			preview_svg.draw(display_unreachable_polygon, "lightgrey");   			    			    
 		    }
 		}
 	    }	    
 
-	    #ifdef SEG_GENERATE_SVG
+	    for (unsigned int i = 0; i < decided_polygons.size(); ++i)
 	    {
-		for (unsigned int i = 0; i < decided_polygons.size(); ++i)
+		Polygon display_polygon = scale_UP(polygons[decided_polygons[i]],
+						   poly_positions_X[decided_polygons[i]].as_double(),
+						   poly_positions_Y[decided_polygons[i]].as_double());
+		string color;
+		
+		switch(i)
 		{
-		    Polygon display_polygon = scale_UP(polygons[decided_polygons[i]],
-						       poly_positions_X[decided_polygons[i]].as_double(),
-						       poly_positions_Y[decided_polygons[i]].as_double());
-		    string color;
-		    
-		    switch(i)
-		    {
-		    case 0:
-		    {
-			color = "green";
-			break;
-		    }
-		    case 1:
-		    {
-			color = "blue";
-			break;
-		    }
-		    case 2:
-		    {
-			color = "red";	    
-			break;
-		    }
-		    case 3:
-		    {
-			color = "grey";	    
-			break;
-		    }
-		    case 4:
-		    {
-			color = "cyan";
-			break;
-		    }
-		    case 5:
-		    {
-			color = "magenta";
-			break;
-		    }
-		    case 6:
-		    {
-			color = "yellow";
-			break;
-		    }
-		    case 7:
-		    {
-			color = "black";
-			break;
-		    }
-		    case 8:
-		    {
-			color = "indigo";
-			break;
-		    }
-		    case 9:
-		    {
-			color = "olive";
-			break;
-		    }
-		    case 10:
-		    {
-			color = "aqua";
-			break;
-		    }
-		    case 11:
-		    {
-			color = "violet";
-			break;
-		    }			    	    	    
-		    default:
-		    {
-			break;
-		    }
-		    }
-		    
-		    preview_svg.draw(display_polygon, color);
+		case 0:
+		{
+		    color = "green";
+		    break;
 		}
-		preview_svg.Close();
+		case 1:
+		{
+		    color = "blue";
+		    break;
+		}
+		case 2:
+		{
+		    color = "red";	    
+		    break;
+		}
+		case 3:
+		{
+		    color = "grey";	    
+		    break;
+		}
+		case 4:
+		{
+		    color = "cyan";
+		    break;
+		}
+		case 5:
+		{
+		    color = "magenta";
+		    break;
+		}
+		case 6:
+		{
+		    color = "yellow";
+		    break;
+		}
+		case 7:
+		{
+		    color = "black";
+		    break;
+		}
+		case 8:
+		{
+		    color = "indigo";
+		    break;
+		}
+		case 9:
+		{
+		    color = "olive";
+		    break;
+		}
+		case 10:
+		{
+		    color = "aqua";
+		    break;
+		}
+		case 11:
+		{
+		    color = "violet";
+		    break;
+		}			    	    	    
+		default:
+		{
+		    break;
+		}
+		}
+		
+		preview_svg.draw(display_polygon, color);
 	    }
-	    #endif
+	    preview_svg.Close();
 	}
 	else
 	{
@@ -1008,17 +959,13 @@ TEST_CASE("Preprocessing test 5", "[Sequential Arrangement Preprocessing]")
 				       scale_down_unreachable_polygons);
 	REQUIRE(scale_down_unreachable_polygons.size() > 0);
 	unreachable_polygons.push_back(scale_down_unreachable_polygons);
+	
+	Biz::Algorithms::SVG::SVG preview_svg("preprocess_test_5.svg");
 
-	#ifdef SEG_GENERATE_SVG
-	{
-	    SVG preview_svg("preprocess_test_5.svg");
-	    
-	    preview_svg.draw(simplified_polygon, "lightgrey");	
-	    preview_svg.draw(PRUSA_PART_POLYGONS[i], "blue");	    
-	    
-	    preview_svg.Close();
-	}
-	#endif
+	preview_svg.draw(simplified_polygon, "lightgrey");	
+	preview_svg.draw(PRUSA_PART_POLYGONS[i], "blue");	    
+	
+	preview_svg.Close();
     }
 
     #ifdef DEBUG
@@ -1132,10 +1079,8 @@ void preprocessing_test_6(void)
 		}
 	    }
 	    #endif
-
-	    #ifdef SEG_GENERATE_SVG
-	    SVG preview_svg("preprocess_test_6.svg");
-	    #endif
+	
+	    Biz::Algorithms::SVG::SVG preview_svg("preprocess_test_6.svg");
 
 	    if (!unreachable_polygons.empty())
 	    {
@@ -1163,97 +1108,91 @@ void preprocessing_test_6(void)
 			Polygon display_unreachable_polygon = scale_UP(unreachable_polygons[decided_polygons[i]][j],
 								      poly_positions_X[decided_polygons[i]].as_double(),
 								      poly_positions_Y[decided_polygons[i]].as_double());
-			#ifdef SEG_GENERATE_SVG
-			preview_svg.draw(display_unreachable_polygon, "lightgrey");
-			#endif
+			preview_svg.draw(display_unreachable_polygon, "lightgrey");   
 		    }
 		}
 	    }	    
 
-	    #ifdef SEG_GENERATE_SVG
+	    for (unsigned int i = 0; i < decided_polygons.size(); ++i)
 	    {
-		for (unsigned int i = 0; i < decided_polygons.size(); ++i)
+		Polygon display_polygon = scale_UP(polygons[decided_polygons[i]],
+						   poly_positions_X[decided_polygons[i]].as_double(),
+						   poly_positions_Y[decided_polygons[i]].as_double());
+		
+		string color;
+		
+		switch(i)
 		{
-		    Polygon display_polygon = scale_UP(polygons[decided_polygons[i]],
-						       poly_positions_X[decided_polygons[i]].as_double(),
-						       poly_positions_Y[decided_polygons[i]].as_double());
-		    
-		    string color;
-		    
-		    switch(i)
-		    {
-		    case 0:
-		    {
-			color = "green";
-			break;
-		    }
-		    case 1:
-		    {
-			color = "blue";
-			break;
-		    }
-		    case 2:
-		    {
-			color = "red";	    
-			break;
-		    }
-		    case 3:
-		    {
-			color = "grey";	    
-			break;
-		    }
-		    case 4:
-		    {
-			color = "cyan";
-			break;
-		    }
-		    case 5:
-		    {
-			color = "magenta";
-			break;
-		    }
-		    case 6:
-		    {
-			color = "yellow";
-			break;
-		    }
-		    case 7:
-		    {
-			color = "black";
-			break;
-		    }
-		    case 8:
-		    {
-			color = "indigo";
-			break;
-		    }
-		    case 9:
-		    {
-			color = "olive";
-			break;
-		    }
-		    case 10:
-		    {
-			color = "aqua";
-			break;
-		    }
-		    case 11:
-		    {
-			color = "violet";
-			break;
-		    }			    	    	    
-		    default:
-		    {
-			break;
-		    }
-		    }
-		    
-		    preview_svg.draw(display_polygon, color);
+		case 0:
+		{
+		    color = "green";
+		    break;
+		}
+		case 1:
+		{
+		    color = "blue";
+		    break;
+		}
+		case 2:
+		{
+		    color = "red";	    
+		    break;
+		}
+		case 3:
+		{
+		    color = "grey";	    
+		    break;
+		}
+		case 4:
+		{
+		    color = "cyan";
+		    break;
+		}
+		case 5:
+		{
+		    color = "magenta";
+		    break;
+		}
+		case 6:
+		{
+		    color = "yellow";
+		    break;
+		}
+		case 7:
+		{
+		    color = "black";
+		    break;
+		}
+		case 8:
+		{
+		    color = "indigo";
+		    break;
+		}
+		case 9:
+		{
+		    color = "olive";
+		    break;
+		}
+		case 10:
+		{
+		    color = "aqua";
+		    break;
+		}
+		case 11:
+		{
+		    color = "violet";
+		    break;
+		}			    	    	    
+		default:
+		{
+		    break;
+		}
 		}
 		
-		preview_svg.Close();
+		preview_svg.draw(display_polygon, color);
 	    }
-	    #endif
+	    
+	    preview_svg.Close();
 	}
 	else
 	{
@@ -1315,6 +1254,42 @@ void preprocessing_test_6(void)
     #endif
     INFO("Testing preprocess 6 ... finished");    
 }    
+
+
+/*----------------------------------------------------------------*/
+
+TEST_CASE("Decimation of a right triangle stops", "[Sequential Arrangement Preprocessing]")
+{
+    // The footprint of a real object (a fin). The center of its bounding box is on the hypotenuse. The decimation
+    // grew the polygon about that point, so the hypotenuse did not move, and the loop did not stop.
+    const Polygon polygon({ { -33987000, -19265700 },
+			    { -33910900, -19341900 },
+			    { -33818500, -19434300 },
+			    { -22030100, -31222700 },
+			    { -21987000, -31265700 },
+			    {  33987000, -31265700 },
+			    {  30479200, -28038700 },
+			    { -30967800,  28488300 },
+			    { -33987000,  31265700 } });
+
+    SolverConfiguration solver_configuration;
+
+    for (bool extra_safety : { false, true })
+    {
+	Polygon decimated_polygon;
+	decimate_PolygonForSequentialSolver(solver_configuration, polygon, decimated_polygon, extra_safety);
+
+	REQUIRE(decimated_polygon.points.size() >= 3);
+	for (const Point &point : polygon.points)
+	{
+	    REQUIRE(Slic3r::Biz::Algorithms::Polygon::contains(decimated_polygon, point));
+	}
+	// The polygon must not grow much: the bounding box of the original is a limit.
+	const BoundingBox box = get_extents(decimated_polygon);
+	const BoundingBox original_box = get_extents(polygon);
+	REQUIRE(box.max.x() - box.min.x() <= 2 * (original_box.max.x() - original_box.min.x()));
+    }
+}
 
 
 /*----------------------------------------------------------------*/

@@ -424,6 +424,52 @@ void compare_3mfs(const Zip& a, const Zip& b, const Domain::PrinterTechnology te
 
 constexpr bool debug_files{false};
 
+// Loads a legacy INI from the test data, with the value of each given key replaced.
+static Domain::ConfigPack load_legacy_ini_with(
+    const std::string& name, const std::vector<std::pair<std::string, std::string>>& values)
+{
+    boost::nowide::ifstream input((fs::path(TEST_DATA_DIR) / name).string());
+    REQUIRE(bool(input));
+    std::string ini;
+    size_t replaced{0};
+    for (std::string line; std::getline(input, line);) {
+        for (const auto& [key, value] : values)
+            if (line.starts_with(key + " =")) {
+                line = key + " = " + value;
+                ++replaced;
+            }
+        ini += line + "\n";
+    }
+    REQUIRE(replaced == values.size());
+
+    TempFile tmp_file;
+    {
+        boost::nowide::ofstream output(tmp_file.get_path());
+        output << ini;
+    }
+    return Biz::load_config_from_legacy_file(tmp_file.get_path());
+}
+
+TEST_CASE("Legacy per-extruder values that are empty load", "[config]")
+{
+    // A malformed file can have an empty vector. The conversion must not read its first value.
+    const Domain::ConfigPack cfg{load_legacy_ini_with(
+        "test_fdm_single_extruder.ini",
+        {{"retract_length", ""}, {"wipe", ""}, {"extruder_offset", ""}, {"filament_retract_length", ""}})};
+    CHECK(std::get<Domain::ConfigPackFDM>(cfg).tool.size() == 1);
+}
+
+TEST_CASE("Legacy per-extruder values with fewer values than extruders load", "[config]")
+{
+    // A vector with fewer values than extruders gives its first value to the other extruders.
+    const Domain::ConfigPack cfg{
+        load_legacy_ini_with("test_fdm.ini", {{"cooling_slowdown_logic", "consistent_surface"}})};
+    const auto& fdm{std::get<Domain::ConfigPackFDM>(cfg)};
+    REQUIRE(fdm.filament.size() == 5);
+    for (const Domain::ConfigBox& filament : fdm.filament)
+        CHECK(filament.items.opt("cooling_slowdown_logic").get<Domain::EnumWrapper>().get_string() == "consistent_surface");
+}
+
 TEST_CASE("Legacy spiral_vase is converted to the vase mode layer", "[config]")
 {
     boost::nowide::ifstream input((fs::path(TEST_DATA_DIR) / "test_fdm.ini").string());

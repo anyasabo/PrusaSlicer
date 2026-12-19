@@ -295,6 +295,10 @@ static bool convert_old_to_new(const Slic3rLegacy::ConfigOption* opt, Domain::Co
     else if (opt->is_vector() && filament_id != -1) {
         // This vector actually contains scalar values to be assigned to
         // different print / toolprint settings.
+        // A malformed file can have an empty vector: keep the value of the item.
+        if (static_cast<const Slic3rLegacy::ConfigOptionVectorBase*>(opt)->size() == 0)
+            return false;
+        // get_at() gives the first value for an index past the end of the vector.
         if (opt->type() == Slic3rLegacy::coBools && item.holds_alternative<bool>())
             item.set(static_cast<const Slic3rLegacy::ConfigOptionBools*>(opt)->get_at(filament_id));
         else if (opt->type() == Slic3rLegacy::coInts && item.holds_alternative<int>())
@@ -318,11 +322,11 @@ static bool convert_old_to_new(const Slic3rLegacy::ConfigOption* opt, Domain::Co
             item.set(fop);
         }
         else if (opt->type() == Slic3rLegacy::coPoints && item.holds_alternative<Domain::Vec2d>()) {
-            item.set(Domain::Vec2d(static_cast<const Slic3rLegacy::ConfigOptionPoints*>(opt)->values[filament_id]));
+            item.set(Domain::Vec2d(static_cast<const Slic3rLegacy::ConfigOptionPoints*>(opt)->get_at(filament_id)));
         } else if (opt->type() == Slic3rLegacy::coEnums && item.holds_alternative<EnumWrapper>()) {
             EnumWrapper enum_wrapper{item.get<EnumWrapper>()};
             enum_wrapper.set_index(
-                static_cast<const Slic3rLegacy::ConfigOptionInts*>(opt)->values[filament_id]
+                static_cast<const Slic3rLegacy::ConfigOptionInts*>(opt)->get_at(filament_id)
             );
             item.set(enum_wrapper);
         } else {
@@ -502,6 +506,7 @@ static void fill_config_box_from_legacy(
             if (legacy.printer_technology_str == "FFF")
                 if (filament_id == -1
                     || !opt->is_vector()
+                    || static_cast<const Slic3rLegacy::ConfigOptionVectorBase*>(opt)->size() == 0
                     || static_cast<const Slic3rLegacy::ConfigOptionVectorBase*>(opt)->is_nil(filament_id))
                     continue;
             if (legacy.printer_technology_str == "SLA") {

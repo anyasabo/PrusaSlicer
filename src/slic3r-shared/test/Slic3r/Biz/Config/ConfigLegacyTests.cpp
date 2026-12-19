@@ -424,6 +424,78 @@ void compare_3mfs(const Zip& a, const Zip& b, const Domain::PrinterTechnology te
 
 constexpr bool debug_files{false};
 
+// Loads a legacy INI from the test data, with the value of each given key replaced.
+static Domain::ConfigPack load_legacy_ini_with(
+    const std::string& name, const std::vector<std::pair<std::string, std::string>>& values)
+{
+    boost::nowide::ifstream input((fs::path(TEST_DATA_DIR) / name).string());
+    REQUIRE(bool(input));
+    std::string ini;
+    size_t replaced{0};
+    for (std::string line; std::getline(input, line);) {
+        for (const auto& [key, value] : values)
+            if (line.starts_with(key + " =")) {
+                line = key + " = " + value;
+                ++replaced;
+            }
+        ini += line + "\n";
+    }
+    REQUIRE(replaced == values.size());
+
+    TempFile tmp_file;
+    {
+        boost::nowide::ofstream output(tmp_file.get_path());
+        output << ini;
+    }
+    return Biz::load_config_from_legacy_file(tmp_file.get_path());
+}
+
+TEST_CASE("Legacy per-extruder values that are empty load", "[config]")
+{
+    // A malformed file can have an empty vector. The conversion must not read its first value. The
+    // items keep their default values, and the filament override stays off.
+    const Domain::ConfigPack cfg{load_legacy_ini_with(
+        "test_fdm_single_extruder.ini",
+        {{"retract_length", ""}, {"wipe", ""}, {"extruder_offset", ""}, {"filament_retract_length", ""}})};
+    const auto& fdm{std::get<Domain::ConfigPackFDM>(cfg)};
+    REQUIRE(fdm.tool.size() == 1);
+    REQUIRE(fdm.filament.size() == 1);
+
+    const Domain::PrintSettings default_print;
+    const Domain::PrinterSettings default_printer;
+    const Domain::ToolPrintSettings default_tool;
+    const Domain::FilamentSettings default_filament;
+    const std::vector<std::pair<const Domain::ConfigBox*, const Domain::ConfigBox*>> boxes{
+        {&fdm.print, &default_print},
+        {&fdm.printer, &default_printer},
+        {&fdm.tool.front(), &default_tool},
+        {&fdm.filament.front(), &default_filament}};
+    int found{0};
+    // extruder_offset is one vector of the printer, not a value for each extruder.
+    for (const std::string key : {"retract_length", "wipe"})
+        for (const auto& [box, default_box] : boxes) {
+            const Domain::ConfigItem* item{box->items.find(key)};
+            if (item == nullptr)
+                continue;
+            ++found;
+            INFO(key);
+            CHECK(*item == *default_box->items.find(key));
+        }
+    CHECK(found >= 2);
+    CHECK_FALSE(fdm.filament.front().overrides.get("retract_length").has_value());
+}
+
+TEST_CASE("Legacy per-extruder values with fewer values than extruders load", "[config]")
+{
+    // A vector with fewer values than extruders gives its first value to the other extruders.
+    const Domain::ConfigPack cfg{
+        load_legacy_ini_with("test_fdm.ini", {{"cooling_slowdown_logic", "consistent_surface"}})};
+    const auto& fdm{std::get<Domain::ConfigPackFDM>(cfg)};
+    REQUIRE(fdm.filament.size() == 5);
+    for (const Domain::ConfigBox& filament : fdm.filament)
+        CHECK(filament.items.opt("cooling_slowdown_logic").get<Domain::EnumWrapper>().get_string() == "consistent_surface");
+}
+
 TEST_CASE("Legacy spiral_vase is converted to the vase mode layer", "[config]")
 {
     boost::nowide::ifstream input((fs::path(TEST_DATA_DIR) / "test_fdm.ini").string());

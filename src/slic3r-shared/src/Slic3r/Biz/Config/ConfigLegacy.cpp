@@ -798,7 +798,8 @@ LegacyPresetMetadata extract_legacy_preset_metadata(Slic3rLegacy::DynamicPrintCo
             if (nozzle_diameter) {
                 tool_config.nozzle_diameter = nozzle_diameter->get_at(i);
             }
-            if (nozzle_high_flow) {
+            // num is the size of nozzle_diameter. A malformed file can have no nozzle_high_flow values.
+            if (nozzle_high_flow && nozzle_high_flow->size() > 0) {
                 tool_config.nozzle_high_flow = nozzle_high_flow->get_at(i);
             }
             ret.tools.emplace_back(tool_config);

@@ -452,11 +452,37 @@ static Domain::ConfigPack load_legacy_ini_with(
 
 TEST_CASE("Legacy per-extruder values that are empty load", "[config]")
 {
-    // A malformed file can have an empty vector. The conversion must not read its first value.
+    // A malformed file can have an empty vector. The conversion must not read its first value. The
+    // items keep their default values, and the filament override stays off.
     const Domain::ConfigPack cfg{load_legacy_ini_with(
         "test_fdm_single_extruder.ini",
         {{"retract_length", ""}, {"wipe", ""}, {"extruder_offset", ""}, {"filament_retract_length", ""}})};
-    CHECK(std::get<Domain::ConfigPackFDM>(cfg).tool.size() == 1);
+    const auto& fdm{std::get<Domain::ConfigPackFDM>(cfg)};
+    REQUIRE(fdm.tool.size() == 1);
+    REQUIRE(fdm.filament.size() == 1);
+
+    const Domain::PrintSettings default_print;
+    const Domain::PrinterSettings default_printer;
+    const Domain::ToolPrintSettings default_tool;
+    const Domain::FilamentSettings default_filament;
+    const std::vector<std::pair<const Domain::ConfigBox*, const Domain::ConfigBox*>> boxes{
+        {&fdm.print, &default_print},
+        {&fdm.printer, &default_printer},
+        {&fdm.tool.front(), &default_tool},
+        {&fdm.filament.front(), &default_filament}};
+    int found{0};
+    // extruder_offset is one vector of the printer, not a value for each extruder.
+    for (const std::string key : {"retract_length", "wipe"})
+        for (const auto& [box, default_box] : boxes) {
+            const Domain::ConfigItem* item{box->items.find(key)};
+            if (item == nullptr)
+                continue;
+            ++found;
+            INFO(key);
+            CHECK(*item == *default_box->items.find(key));
+        }
+    CHECK(found >= 2);
+    CHECK_FALSE(fdm.filament.front().overrides.get("retract_length").has_value());
 }
 
 TEST_CASE("Legacy per-extruder values with fewer values than extruders load", "[config]")

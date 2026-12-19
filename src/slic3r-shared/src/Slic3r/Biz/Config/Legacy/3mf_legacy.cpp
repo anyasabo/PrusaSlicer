@@ -1315,6 +1315,14 @@ namespace Slic3rLegacy {
             }
         }
 
+        // _handle_end_model() deletes the objects without instances, but only for the start part of _rels/.rels.
+        // If no part of the archive is the start part, delete them here. Else the correction below reads the
+        // first instance of an object that has none.
+        for (size_t obj_id = model.objects.size(); obj_id-- > 0;) {
+            if (model.objects[obj_id]->instances.empty())
+                model.delete_object(obj_id);
+        }
+
         // If instances contain a single volume, the volume offset should be 0,0,0
         // This equals to say that instance world position and volume world position should match
         // Correct all instances/volumes for which this does not hold

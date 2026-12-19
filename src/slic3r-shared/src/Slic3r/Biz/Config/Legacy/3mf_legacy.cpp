@@ -1320,7 +1320,8 @@ namespace Slic3rLegacy {
         // Correct all instances/volumes for which this does not hold
         for (int obj_id = 0; obj_id < int(model.objects.size()); ++obj_id) {
             Domain::ModelObject* o = model.objects[obj_id];
-            if (o->volumes.size() == 1) {
+            // An object of a model that is not the start part can have no instances.
+            if (o->volumes.size() == 1 && !o->instances.empty()) {
                 Domain::ModelVolume* v = o->volumes.front();
                 const Slic3r::Domain::Transformation& first_inst_trafo = o->instances.front()->get_transformation();
                 const Vec3d world_vol_offset = (first_inst_trafo * v->get_transformation()).get_offset();

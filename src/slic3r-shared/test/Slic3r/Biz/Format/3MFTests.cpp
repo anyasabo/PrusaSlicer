@@ -1118,7 +1118,7 @@ TEST_CASE("3MF legacy SLA points with complete groups of values are kept", "[3mf
 TEST_CASE("3MF legacy object without a build item loads", "[3mf]")
 {
     // An object that no build item refers to has no instances. The loader deletes such objects,
-    // but not in a model that is not the start part of the relationships. Then it read the
+    // but only if a part of the archive is the start part of the relationships. Then it read the
     // transformation of the first instance. An unknown element in the build is ignored.
     std::string model = cube_model(APPLICATION_LEGACY);
     const size_t pos = model.find("<item objectid=");
@@ -1131,8 +1131,9 @@ TEST_CASE("3MF legacy object without a build item loads", "[3mf]")
     const TempProjectFile file({{"_rels/.rels", relationships}, {"3D/3dmodel.model", model}});
 
     const Domain::Model loaded = load_with_legacy_importer(file.path());
-    for (const Domain::ModelObject* object : loaded.objects)
-        CHECK(object->instances.empty());
+    REQUIRE(loaded.objects.size() == 1);
+    CHECK(loaded.objects[0]->volumes.size() == 1);
+    CHECK(loaded.objects[0]->instances.empty());
 }
 
 TEST_CASE("3MF relationship of an unknown type without Target and Id is reported", "[3mf]")

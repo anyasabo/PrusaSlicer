@@ -62,6 +62,8 @@ boost::optional<Semver> Semver::parse(const std::string& str)
     if (::semver_parse(str.c_str(), &ver) == 0) {
         return Semver(ver);
     } else {
+        // semver_parse() can fail after it allocated the pre-release and the metadata.
+        ::semver_free(&ver);
         return boost::none;
     }
 }

@@ -1310,3 +1310,18 @@ TEST_CASE("3MF project without config containers is reported", "[3mf]")
     REQUIRE(loaded.model.objects.size() == 1);
     CHECK(loaded.issues_map.has_issue(Read3mfIssueType::project_config_issue));
 }
+
+TEST_CASE("3MF project layer range without zRange is reported", "[3mf]")
+{
+    const TempProjectFile file({
+        {"_rels/.rels", relationships_xml()},
+        {"3D/3dmodel.model", cube_model(APPLICATION_CURRENT)},
+        {"Metadata/PrusaSlicer3_project.json",
+         R"({"objects": [{"id": 1, "ranges": [{"configuration": {}}]}], "config_containers": []})"},
+    });
+    const Loaded3MF loaded = load_3mf(file.path().string());
+
+    REQUIRE(loaded.model.objects.size() == 1);
+    CHECK(loaded.issues_map.has_issue(Read3mfIssueType::project_object_range_bad_z1));
+    CHECK(loaded.model.objects[0]->layer_config_ranges.empty());
+}

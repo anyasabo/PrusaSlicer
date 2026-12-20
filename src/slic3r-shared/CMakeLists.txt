@@ -1829,6 +1829,7 @@ if(SLIC3R_BUILD_TESTS)
             test/Slic3r/Biz/Config/ConfigRoundtripTests.cpp
 
             test/Slic3r/Biz/Config/HwConfigJsonTests.cpp
+            test/Slic3r/Biz/Config/SelectedPresetJsonTests.cpp
             test/Slic3r/Biz/Config/FeatureStructurizerTests.cpp
 
             test/Slic3r/Biz/ArrangeInteractorTests.cpp

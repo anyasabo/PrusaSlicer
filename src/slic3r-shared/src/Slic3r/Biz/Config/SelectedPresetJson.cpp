@@ -24,12 +24,13 @@ namespace Slic3r::Domain::Preset {
 
 void from_json(const nlohmann::ordered_json& j, EvaluatedPresetMetadata& v)
 {
-    v.name       = j["name"].get<std::string>();
-    v.id         = j["id"].get<std::string>();
-    v.root_id    = j["root_id"].get<std::string>();
-    v.conditions = j["conditions"].get<std::vector<std::string>>();
+    // at() checks the key. The const operator[] of nlohmann::json reads the element at end() for a missing key.
+    v.name       = j.at("name").get<std::string>();
+    v.id         = j.at("id").get<std::string>();
+    v.root_id    = j.at("root_id").get<std::string>();
+    v.conditions = j.at("conditions").get<std::vector<std::string>>();
     if (j.contains("features")) {
-        v.features = j["features"].get<FeatureValueMap>();
+        v.features = j.at("features").get<FeatureValueMap>();
     }
 }
 
@@ -70,6 +71,8 @@ tl::expected<Domain::Preset::EvaluatedPresetMetadata, std::string> load_evaluate
     try {
         return j.get<Domain::Preset::EvaluatedPresetMetadata>();
     } catch (const Biz::Expr::ParseError& e) {
+        return tl::unexpected{e.what()};
+    } catch (const nlohmann::json::exception& e) {
         return tl::unexpected{e.what()};
     }
 }

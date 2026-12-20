@@ -1417,7 +1417,14 @@ void ranges_from_json(const json &ranges_json, Domain::LayerConfigRanges &ranges
     for (const json& range_json : ranges_json) {
         if(!is_valid(range_json, RANGES_NAMES, collected_issues, RT::project_object_range_unknown_property))
             continue;
-        const json& z_range_json = range_json[Z_RANGE];
+        // The const operator[] of nlohmann::json does not check the key: for a missing key, it reads the element at
+        // end().
+        const auto z_range_it = range_json.find(Z_RANGE);
+        if (z_range_it == range_json.end()) {
+            collected_issues.add_issue(Read3mfIssue(RT::project_object_range_bad_z1, range_json.dump()));
+            continue;
+        }
+        const json& z_range_json = *z_range_it;
         if (!z_range_json.is_array() || z_range_json.size() != 2 ) {
             collected_issues.add_issue(Read3mfIssue(RT::project_object_range_bad_z1, z_range_json.dump()));
             continue;

@@ -13,8 +13,6 @@
 using namespace Slic3r::App;
 namespace fs = boost::filesystem;
 
-constexpr bool debug_files{true};
-
 std::string read_file(const fs::path& filename)
 {
     std::ifstream file{filename.string()};
@@ -56,7 +54,8 @@ TEST_CASE("Automatically migrating start_gcode_1 works", "[CustomGCodeMigration]
     std::string start_gcode_expectation{read_file(start_gcode_expectation_file)};
     std::string migrated_gcode{migrate_custom_gcode(start_gcode)};
 
-    if (debug_files) {
+    // On a failure, keep the result for a diff. Under ctest, the test runs in the source directory.
+    if (migrated_gcode != start_gcode_expectation) {
         write_file("start_gcode_1_debug.txt", migrated_gcode);
     }
 
@@ -73,7 +72,8 @@ TEST_CASE("Automatically migrating start_gcode_0 works", "[CustomGCodeMigration]
     std::string start_gcode_expectation{read_file(start_gcode_expectation_file)};
     std::string migrated_gcode{migrate_custom_gcode(start_gcode)};
 
-    if (debug_files) {
+    // On a failure, keep the result for a diff. Under ctest, the test runs in the source directory.
+    if (migrated_gcode != start_gcode_expectation) {
         write_file("start_gcode_0_debug.txt", migrated_gcode);
     }
 

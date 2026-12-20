@@ -1837,8 +1837,17 @@ void load(
         collected_issues.add_issue(RT::project_config_issue);
     }
 
+    // The const operator[] of nlohmann::json does not check the key: for a missing key, it reads the element at
+    // end(). Thus find() it, and use an empty list if it is missing.
+    static const nlohmann::ordered_json no_config_containers = nlohmann::ordered_json::array();
+    const auto config_containers_it = project_json.find(CONFIG_CONTAINERS);
+    if (config_containers_it == project_json.end())
+        collected_issues.add_issue(RT::project_config_issue);
+    const nlohmann::ordered_json& config_containers =
+        config_containers_it != project_json.end() ? *config_containers_it : no_config_containers;
+
     // TODO: handle multiple config containers, add check that the keys exist in the JSON.
-    for (const nlohmann::ordered_json& config_container : project_json[CONFIG_CONTAINERS]) {
+    for (const nlohmann::ordered_json& config_container : config_containers) {
         config_containers_data.emplace_back();
 
         tl::expected<Biz::Config::PresetAndConfig, std::string> preset_and_config =

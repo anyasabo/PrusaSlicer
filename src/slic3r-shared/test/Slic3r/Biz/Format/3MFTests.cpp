@@ -1295,3 +1295,18 @@ TEST_CASE("3MF paint-on data with a float id and version in range loads", "[3mf]
     CHECK_FALSE(loaded.issues_map.has_issue(Read3mfIssueType::facets_newer_version_skipped));
     CHECK(volume.mm_segmentation_facets.get_triangle_as_string(1) == "8");
 }
+
+TEST_CASE("3MF project without config containers is reported", "[3mf]")
+{
+    // The loader read project_json["config_containers"] with the const operator[] of nlohmann::json.
+    // For a missing key, that reads the element at end(): a heap read out of bounds.
+    const TempProjectFile file({
+        {"_rels/.rels", relationships_xml()},
+        {"3D/3dmodel.model", cube_model(APPLICATION_CURRENT)},
+        {"Metadata/PrusaSlicer3_project.json", R"({"objects": []})"},
+    });
+    const Loaded3MF loaded = load_3mf(file.path().string());
+
+    REQUIRE(loaded.model.objects.size() == 1);
+    CHECK(loaded.issues_map.has_issue(Read3mfIssueType::project_config_issue));
+}

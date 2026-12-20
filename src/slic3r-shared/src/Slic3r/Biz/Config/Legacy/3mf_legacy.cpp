@@ -22,6 +22,7 @@
 #include <boost/filesystem.hpp>
 
 #include <exception>
+#include <utility>
 
 #include <boost/algorithm/string/split.hpp>
 #include <boost/algorithm/string/join.hpp>
@@ -746,6 +747,12 @@ namespace Slic3rLegacy {
         // after returning from XML_Parse() function, thus we keep the error state here.
         bool m_parse_error { false };
         std::string m_parse_error_message;
+        // An exception of a handler. The handlers must not throw through expat, which is C code. Expat counts
+        // the handler calls, and an exception skips the decrement (afterHandler()). Then XML_ParserFree()
+        // sees a call from inside a handler and frees nothing. Expat 2.8.2:
+        // https://github.com/libexpat/libexpat/blob/R_2_8_2/expat/lib/xmlparse.c#L1166-L1182
+        // https://github.com/libexpat/libexpat/blob/R_2_8_2/expat/lib/xmlparse.c#L1847
+        std::exception_ptr m_handler_exception;
         Domain::Model* m_model;
         float m_unit_factor;
         CurrentObject m_curr_object;
@@ -788,6 +795,10 @@ namespace Slic3rLegacy {
     private:
         void _destroy_xml_parser();
         void _stop_xml_parser(const std::string& msg = std::string());
+        // Calls the handler of the importer in userData. If it throws, keeps the exception and stops the parser.
+        template<typename Handler> static void _call_handler(void* userData, Handler&& handler);
+        // After XML_Parse() or XML_ParseBuffer(): throws the exception of a handler, if there is one.
+        void _rethrow_handler_exception();
 
         bool        parse_error()         const { return m_parse_error; }
         const char* parse_error_message() const {
@@ -983,6 +994,26 @@ namespace Slic3rLegacy {
             custom_gcodes,
             out_virtual_extruders_config
         );
+    }
+
+    template<typename Handler> void _3MF_Importer::_call_handler(void* userData, Handler&& handler)
+    {
+        _3MF_Importer* importer = static_cast<_3MF_Importer*>(userData);
+        // Expat can call more handlers after XML_StopParser(). Keep the first exception.
+        if (importer == nullptr || importer->m_handler_exception)
+            return;
+        try {
+            handler(*importer);
+        } catch (...) {
+            importer->m_handler_exception = std::current_exception();
+            XML_StopParser(importer->m_xml_parser, false);
+        }
+    }
+
+    void _3MF_Importer::_rethrow_handler_exception()
+    {
+        if (m_handler_exception)
+            std::rethrow_exception(std::exchange(m_handler_exception, nullptr));
     }
 
     void _3MF_Importer::_destroy_xml_parser()
@@ -1406,7 +1437,9 @@ namespace Slic3rLegacy {
             return false;
         }
 
-        if (!XML_ParseBuffer(m_xml_parser, (int) stat.m_uncomp_size, 1)) {
+        const XML_Status status = XML_ParseBuffer(m_xml_parser, (int) stat.m_uncomp_size, 1);
+        _rethrow_handler_exception();
+        if (!status) {
             char error_buf[1024];
             ::sprintf(error_buf, "Error (%s) while parsing xml file at line %d", XML_ErrorString(XML_GetErrorCode(m_xml_parser)),
                       (int) XML_GetCurrentLineNumber(m_xml_parser));
@@ -1460,7 +1493,9 @@ namespace Slic3rLegacy {
         const mz_bool res = mz_zip_reader_extract_to_callback(&archive, stat.m_file_index, [](void* pOpaque, mz_uint64 file_ofs, const void* pBuf, size_t n)->size_t {
             CallbackData* data = (CallbackData*)pOpaque;
             try {
-                if (!XML_Parse(data->parser, (const char*)pBuf, (int)n, (file_ofs + n == data->stat.m_uncomp_size) ? 1 : 0) || data->importer.parse_error()) {
+                const XML_Status status = XML_Parse(data->parser, (const char*)pBuf, (int)n, (file_ofs + n == data->stat.m_uncomp_size) ? 1 : 0);
+                data->importer._rethrow_handler_exception();
+                if (!status || data->importer.parse_error()) {
                     char error_buf[1024];
                     ::sprintf(error_buf, "Error (%s) while parsing '%s' at line %d", data->importer.parse_error_message(), data->stat.m_filename, (int)XML_GetCurrentLineNumber(data->parser));
                     data->error = error_buf;
@@ -1969,7 +2004,9 @@ namespace Slic3rLegacy {
             return false;
         }
 
-        if (!XML_ParseBuffer(m_xml_parser, (int)stat.m_uncomp_size, 1)) {
+        const XML_Status status = XML_ParseBuffer(m_xml_parser, (int)stat.m_uncomp_size, 1);
+        _rethrow_handler_exception();
+        if (!status) {
             char error_buf[1024];
             ::sprintf(error_buf, "Error (%s) while parsing xml file at line %d", XML_ErrorString(XML_GetErrorCode(m_xml_parser)), (int)XML_GetCurrentLineNumber(m_xml_parser));
             add_error(error_buf);
@@ -2192,9 +2229,7 @@ namespace Slic3rLegacy {
 
     void XMLCALL _3MF_Importer::_handle_start_relationships_element(void *userData, const char *name, const char **attributes)
     {
-        _3MF_Importer *importer = (_3MF_Importer *) userData;
-        if (importer != nullptr)
-            importer->_handle_start_relationships_element(name, attributes);
+        _call_handler(userData, [&](_3MF_Importer& importer) { importer._handle_start_relationships_element(name, attributes); });
     }
 
     void _3MF_Importer::_handle_start_relationships_element(const char *name, const char **attributes)
@@ -3145,37 +3180,27 @@ namespace Slic3rLegacy {
 
     void XMLCALL _3MF_Importer::_handle_start_model_xml_element(void* userData, const char* name, const char** attributes)
     {
-        _3MF_Importer* importer = (_3MF_Importer*)userData;
-        if (importer != nullptr)
-            importer->_handle_start_model_xml_element(name, attributes);
+        _call_handler(userData, [&](_3MF_Importer& importer) { importer._handle_start_model_xml_element(name, attributes); });
     }
 
     void XMLCALL _3MF_Importer::_handle_end_model_xml_element(void* userData, const char* name)
     {
-        _3MF_Importer* importer = (_3MF_Importer*)userData;
-        if (importer != nullptr)
-            importer->_handle_end_model_xml_element(name);
+        _call_handler(userData, [&](_3MF_Importer& importer) { importer._handle_end_model_xml_element(name); });
     }
 
     void XMLCALL _3MF_Importer::_handle_model_xml_characters(void* userData, const XML_Char* s, int len)
     {
-        _3MF_Importer* importer = (_3MF_Importer*)userData;
-        if (importer != nullptr)
-            importer->_handle_model_xml_characters(s, len);
+        _call_handler(userData, [&](_3MF_Importer& importer) { importer._handle_model_xml_characters(s, len); });
     }
 
     void XMLCALL _3MF_Importer::_handle_start_config_xml_element(void* userData, const char* name, const char** attributes)
     {
-        _3MF_Importer* importer = (_3MF_Importer*)userData;
-        if (importer != nullptr)
-            importer->_handle_start_config_xml_element(name, attributes);
+        _call_handler(userData, [&](_3MF_Importer& importer) { importer._handle_start_config_xml_element(name, attributes); });
     }
     
     void XMLCALL _3MF_Importer::_handle_end_config_xml_element(void* userData, const char* name)
     {
-        _3MF_Importer* importer = (_3MF_Importer*)userData;
-        if (importer != nullptr)
-            importer->_handle_end_config_xml_element(name);
+        _call_handler(userData, [&](_3MF_Importer& importer) { importer._handle_end_config_xml_element(name); });
     }
 
     class _3MF_Exporter : public _3MF_Base

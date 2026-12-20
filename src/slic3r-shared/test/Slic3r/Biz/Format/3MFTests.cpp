@@ -1213,3 +1213,19 @@ TEST_CASE("3MF import reports an error for a legacy file without a mesh", "[3mf]
     REQUIRE_NOTHROW(imported.emplace(FileLoadingLogic::read_model_from_file(project.path().string(), nullptr)));
     CHECK_FALSE(imported->has_value());
 }
+
+TEST_CASE("3MF legacy painting version that is too new is reported without a leak", "[3mf]")
+{
+    // The check of the version threw from an expat handler, so the exception went through the C code
+    // of expat. Expat did not finish its parse, and LeakSanitizer reports the parser and its buffers.
+    std::string model = cube_model(APPLICATION_LEGACY);
+    const std::string application = "<metadata name=\"Application\">";
+    const size_t pos = model.find(application);
+    REQUIRE(pos != std::string::npos);
+    model.insert(pos, "<metadata name=\"slic3rpe:FuzzySkinPaintingVersion\">99</metadata>\n");
+    const TempProjectFile file({{"_rels/.rels", relationships_xml()}, {"3D/3dmodel.model", model}});
+
+    CHECK_THROWS_WITH(
+        load_with_legacy_importer(file.path()), Catch::Matchers::ContainsSubstring("fuzzy skin painted object")
+    );
+}

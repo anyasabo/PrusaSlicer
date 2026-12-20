@@ -1229,3 +1229,15 @@ TEST_CASE("3MF legacy painting version that is too new is reported without a lea
         load_with_legacy_importer(file.path()), Catch::Matchers::ContainsSubstring("fuzzy skin painted object")
     );
 }
+
+TEST_CASE("3MF legacy custom G-code file without an element is ignored", "[3mf]")
+{
+    // The XML reader stops at the first NUL byte, so the tree is empty. The loader read the name of
+    // the first element of the empty tree.
+    const std::string custom_gcodes = std::string("<?xml version=\"1.0\" encoding=\"utf-8\"?>") + '\0'
+        + "<custom_gcodes_per_print_z bed_idx=\"0\"/>\n";
+    const TempProjectFile file = legacy_cube("", "", {{"Metadata/Prusa_Slicer_custom_gcode_per_print_z.xml", custom_gcodes}});
+
+    const Domain::Model loaded = load_with_legacy_importer(file.path());
+    CHECK(loaded.objects.size() == 1);
+}

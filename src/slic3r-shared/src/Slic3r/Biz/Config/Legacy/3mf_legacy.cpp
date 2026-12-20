@@ -2064,7 +2064,8 @@ namespace Slic3rLegacy {
         pt::ptree main_tree;
         pt::read_xml(iss, main_tree);
 
-        if (main_tree.front().first != "custom_gcodes_per_print_z")
+        // A file without an element (the XML reader stops at a NUL byte) gives an empty tree.
+        if (main_tree.empty() || main_tree.front().first != "custom_gcodes_per_print_z")
             return {};
 
         Slic3r::Domain::CustomGCodesOnBeds result;

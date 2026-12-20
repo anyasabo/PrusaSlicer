@@ -2,6 +2,7 @@
 #include <catch2/catch_approx.hpp>
 
 #include "Slic3r/Biz/Parser/PlaceholderParser.hpp"
+#include "Slic3r/Version.hpp"
 
 using namespace Catch;
 
@@ -15,6 +16,12 @@ using Slic3r::Biz::Parser::IO::is_vector;
 enum class TestEnum {
     marlin
 };
+
+TEST_CASE("Placeholder [version] is the version of version.inc", "[PlaceholderParser]") {
+    // Only the constructor with a config sets [version]. The print uses that constructor.
+    PlaceholderParser parser{Config{}};
+    CHECK(parser.process("[version]") == std::string{Slic3r::VERSION});
+}
 
 TEST_CASE("Placeholder parser scripting", "[PlaceholderParser]") {
     Config config;

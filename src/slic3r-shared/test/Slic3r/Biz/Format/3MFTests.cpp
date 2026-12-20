@@ -1241,3 +1241,57 @@ TEST_CASE("3MF legacy custom G-code file without an element is ignored", "[3mf]"
     const Domain::Model loaded = load_with_legacy_importer(file.path());
     CHECK(loaded.objects.size() == 1);
 }
+
+TEST_CASE("3MF paint-on data with an id out of the int range is reported", "[3mf]")
+{
+    // json::value() converted the float to int with static_cast: undefined behavior.
+    const TempProjectFile file = cube_with_facets_annotation(
+        R"([{"id": 1.5e31, "mmSegmentationFacets": [{"triangle": 1, "dividing": "8"}], "mmSegmentationFacetsVersion": 1}])"
+    );
+    const Loaded3MF loaded = load_3mf(file.path().string());
+
+    REQUIRE(loaded.model.objects.size() == 1);
+    CHECK(loaded.issues_map.has_issue(Read3mfIssueType::facets_cant_identify_source));
+    CHECK(loaded.model.objects[0]->volumes.front()->mm_segmentation_facets.empty());
+}
+
+TEST_CASE("3MF paint-on data with a version out of the unsigned range is skipped", "[3mf]")
+{
+    const TempProjectFile file = cube_with_facets_annotation(
+        R"([{"id": 1, "mmSegmentationFacets": [{"triangle": 1, "dividing": "8"}], "mmSegmentationFacetsVersion": 1e300}])"
+    );
+    const Loaded3MF loaded = load_3mf(file.path().string());
+
+    REQUIRE(loaded.model.objects.size() == 1);
+    CHECK(loaded.issues_map.has_issue(Read3mfIssueType::facets_newer_version_skipped));
+    CHECK(loaded.model.objects[0]->volumes.front()->mm_segmentation_facets.empty());
+}
+
+TEST_CASE("3MF project object and volume ids out of the int range are reported", "[3mf]")
+{
+    const TempProjectFile file({
+        {"_rels/.rels", relationships_xml()},
+        {"3D/3dmodel.model", cube_model(APPLICATION_CURRENT)},
+        {"Metadata/PrusaSlicer3_project.json", R"({"objects": [{"id": 1e30, "volumes": [{"id": -1e30}]}], "config_containers": []})"},
+    });
+    const Loaded3MF loaded = load_3mf(file.path().string());
+
+    REQUIRE(loaded.model.objects.size() == 1);
+    CHECK(loaded.issues_map.has_issue(Read3mfIssueType::project_object_missing_id));
+    CHECK(loaded.issues_map.has_issue(Read3mfIssueType::project_volume_missing_id));
+}
+
+TEST_CASE("3MF paint-on data with a float id and version in range loads", "[3mf]")
+{
+    // A float such as 1.0 gives the same id and version as before.
+    const TempProjectFile file = cube_with_facets_annotation(
+        R"([{"id": 1.0, "mmSegmentationFacets": [{"triangle": 1, "dividing": "8"}], "mmSegmentationFacetsVersion": 1.0}])"
+    );
+    const Loaded3MF loaded = load_3mf(file.path().string());
+
+    REQUIRE(loaded.model.objects.size() == 1);
+    const ModelVolume& volume = *loaded.model.objects[0]->volumes.front();
+    CHECK_FALSE(loaded.issues_map.has_issue(Read3mfIssueType::facets_cant_identify_source));
+    CHECK_FALSE(loaded.issues_map.has_issue(Read3mfIssueType::facets_newer_version_skipped));
+    CHECK(volume.mm_segmentation_facets.get_triangle_as_string(1) == "8");
+}

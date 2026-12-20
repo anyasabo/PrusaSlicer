@@ -1,6 +1,8 @@
 ﻿#include "PrusaFile.hpp"
 #include <string_view>
 #include <set>
+#include <limits>
+#include <utility>
 #include <type_traits> // enable_if
 #include <boost/assign.hpp>
 #include <boost/bimap.hpp>
@@ -119,6 +121,38 @@ bool get_value(const json &data_json, T &value, Read3mfIssues& collected_issues,
     }
     value = *value_ptr; // copy value    
     return true;
+}
+
+/**
+ * @brief The value of `key` in `parent_json` as an integer of type T.
+ *
+ * json::value() converts a float with static_cast, which is undefined behavior if the float is out of
+ * the range of T. This function gives `out_of_range` for such a float and for an integer out of the
+ * range of T. Other types give the result of json::get<T>(), as json::value() does: a boolean gives 0
+ * or 1, and a string, null or a structured value throws json::type_error.
+ */
+template<typename T>
+T integer_value(const json& parent_json, std::string_view key, T missing, T out_of_range)
+{
+    const auto it = parent_json.find(key);
+    if (it == parent_json.end())
+        return missing;
+    if (it->is_number_unsigned()) {
+        const auto value = it->get<json::number_unsigned_t>();
+        return std::in_range<T>(value) ? static_cast<T>(value) : out_of_range;
+    }
+    if (it->is_number_integer()) {
+        const auto value = it->get<json::number_integer_t>();
+        return std::in_range<T>(value) ? static_cast<T>(value) : out_of_range;
+    }
+    if (it->is_number_float()) {
+        const auto value = it->get<json::number_float_t>();
+        // The bounds are exact powers of two, so the comparisons have no rounding error.
+        constexpr auto lowest = static_cast<json::number_float_t>(std::numeric_limits<T>::min());
+        constexpr auto limit  = static_cast<json::number_float_t>(std::numeric_limits<T>::max()) + 1;
+        return value >= lowest && value < limit ? static_cast<T>(value) : out_of_range;
+    }
+    return it->get<T>();
 }
 
 /// <summary>
@@ -779,7 +813,7 @@ bool is_painting_version_supported(
     unsigned int max_supported_version
 )
 {
-    return volume_facets.value(version_key, 1u) <= max_supported_version;
+    return integer_value(volume_facets, version_key, 1u, std::numeric_limits<unsigned>::max()) <= max_supported_version;
 }
 
 void load(const json &facets_json_arr, const VolumeMap &volume_map, Read3mfIssues& collected_issues) {
@@ -876,7 +910,7 @@ void load(const json &facets_json_arr, const VolumeMap &volume_map, Read3mfIssue
     for (const auto &volume_facets : facets_json_arr) {
         if (!is_valid(volume_facets, FACETS_NAMES, collected_issues, RT::facets_unknown_type))
             continue;
-        int id = volume_facets.value(ID, -1);
+        int id = integer_value(volume_facets, ID, -1, -1);
         if (id < 0) {
             collected_issues.add_issue(Read3mfIssue(RT::facets_cant_identify_source, volume_facets.dump()));
             continue;
@@ -1221,7 +1255,7 @@ void load_volume(const json &volume_json, const VolumeMap &volume_map, Read3mfIs
     if(!is_valid(volume_json, VOLUME_NAMES, collected_issues, RT::project_volume_unknown_property))
         return;
 
-    int id = volume_json.value(ID, -1);
+    int id = integer_value(volume_json, ID, -1, -1);
     if (id < 0) {
         collected_issues.add_issue(Read3mfIssue(RT::project_volume_missing_id, volume_json.dump()));
         return;
@@ -1561,7 +1595,7 @@ void load_objects(
             for (const json &instance_json : *instances_json)
                 InstanceSerialization::load_instance(instance_json, model_map.instances, collected_issues);
 
-        int id = object_json.value(ID, -1);
+        int id = integer_value(object_json, ID, -1, -1);
         if (id < 0) {
             collected_issues.add_issue(Read3mfIssue(RT::project_object_missing_id, object_json.dump()));
             continue;
